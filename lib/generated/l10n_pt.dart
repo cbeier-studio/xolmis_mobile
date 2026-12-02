@@ -2511,4 +2511,10 @@ class SPt extends S {
 
   @override
   String get apply => 'Aplicar';
+
+  @override
+  String get exportStatisticsToExcel => 'Exportar estatísticas para Excel';
+
+  @override
+  String get statsExportSubject => 'Estatísticas de inventários';
 }

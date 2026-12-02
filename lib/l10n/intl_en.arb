@@ -3812,5 +3812,15 @@
     "@apply": {
         "type": "text",
         "description": "Apply button label"
+    },
+    "exportStatisticsToExcel": "Export statistics to Excel",
+    "@exportStatisticsToExcel": {
+        "type": "text",
+        "description": "Tooltip or menu item to export inventory statistics to Excel file"
+    },
+    "statsExportSubject": "Inventory statistics",
+    "@statsExportSubject": {
+        "type": "text",
+        "description": "Default subject when sharing exported statistics"
     }
 }

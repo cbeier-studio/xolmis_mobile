@@ -4567,6 +4567,18 @@ abstract class S {
   /// In en, this message translates to:
   /// **'Apply'**
   String get apply;
+
+  /// Tooltip or menu item to export inventory statistics to Excel file
+  ///
+  /// In en, this message translates to:
+  /// **'Export statistics to Excel'**
+  String get exportStatisticsToExcel;
+
+  /// Default subject when sharing exported statistics
+  ///
+  /// In en, this message translates to:
+  /// **'Inventory statistics'**
+  String get statsExportSubject;
 }
 
 class _SDelegate extends LocalizationsDelegate<S> {

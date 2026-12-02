@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:csv/csv.dart';
@@ -26,6 +27,7 @@ import '../providers/nest_provider.dart';
 import '../core/core_consts.dart';
 import '../generated/l10n.dart';
 import '../widgets/export_options_bottom_sheet.dart';
+import 'statistics_logic.dart';
 export '../widgets/export_options_bottom_sheet.dart';
 
 /// Marker written into every exported payload to identify the app source.
@@ -1243,6 +1245,523 @@ Future<void> exportSelectedInventoriesToExcel(BuildContext context, List<Invento
     if (context.mounted) {
       Navigator.of(context).pop();
     }
+  }
+}
+
+/// Builds an Excel workbook containing statistics, metrics, tables, and native charts for [inventories].
+Future<Excel> _createStatsInventoriesExcel(List<Inventory> inventories, BuildContext context) async {
+  final excel = Excel.createExcel();
+  final s = S.of(context);
+
+  final sorted = getSortedInventoriesForStats(inventories);
+  final accumulatedData = prepareAccumulatedSpeciesData(sorted);
+  final accumulatedWithinSample = prepareAccumulatedSpeciesWithinSample(sorted);
+  final rarefaction = prepareRarefactionCurveSpots(sorted);
+  final expectedSpots = rarefaction.expected;
+
+  final combinedSpeciesSet = <String>{};
+  for (final inv in sorted) {
+    for (final sp in inv.speciesList) {
+      combinedSpeciesSet.add(sp.name);
+    }
+  }
+  final combinedSpeciesList = combinedSpeciesSet.toList()..sort();
+
+  final sharedAcrossAll = getSharedSpeciesAcrossAll(sorted);
+  final sharedByPair = getSharedSpeciesByPair(sorted);
+  final exclusiveByInv = getExclusiveSpeciesByInventory(sorted);
+  final exclusiveByPair = getExclusiveSpeciesByPair(sorted);
+  final similarityByPair = getSimilarityIndicesByPair(sorted);
+
+  final totalExclusiveCount = exclusiveByInv.values.fold(0, (sum, sp) => sum + sp.length);
+
+  double averageSpeciesCount = 0;
+  if (sorted.isNotEmpty) {
+    final totalRichnessSum = sorted.fold(0, (sum, inv) => sum + getSpeciesRichnessForInventory(inv));
+    averageSpeciesCount = totalRichnessSum / sorted.length;
+  }
+
+  final distinctLocalities = sorted.map((inv) => inv.localityName).toSet();
+  final distinctLocalitiesCount = distinctLocalities.length;
+
+  final recordsPerHour = getOccurrencesByHourOfDayWithFallback(sorted);
+
+  final allSpecies = <Species>[];
+  for (final inv in sorted) {
+    allSpecies.addAll(inv.speciesList);
+  }
+  final combinedMetrics = computeDiversityMetrics(s.total, allSpecies);
+  final perInventoryMetrics = sorted.map((inv) {
+    return computeDiversityMetrics(
+      inv.id,
+      inv.speciesList,
+      ignoreZeroCountSpeciesInChao1: inv.speciesList.any((sp) => sp.count <= 0),
+    );
+  }).toList();
+
+  final statusCounts = getConservationStatusCounts(sorted);
+  final threatenedByCategory = getThreatenedSpeciesByCategory(sorted);
+
+  final headerStyle = CellStyle(
+    bold: true,
+    fontColorHex: ExcelColor.white,
+    backgroundColorHex: ExcelColor.fromHexString('#3D5AFE'),
+    horizontalAlign: HorizontalAlign.Left,
+    verticalAlign: VerticalAlign.Center,
+  );
+
+  final subHeaderStyle = CellStyle(
+    bold: true,
+    fontColorHex: ExcelColor.fromHexString('#1E293B'),
+    backgroundColorHex: ExcelColor.fromHexString('#E2E8F0'),
+    horizontalAlign: HorizontalAlign.Left,
+    verticalAlign: VerticalAlign.Center,
+  );
+
+  // --- SHEET 1: Resumo e Índices ---
+  final sheetSummary = excel[s.statistics];
+
+  if (excel.sheets.containsKey('Sheet1')) {
+    excel.delete('Sheet1');
+  }
+
+  sheetSummary.appendRow([TextCellValue('${s.statistics} - ${s.inventories}')]);
+  sheetSummary.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0)).cellStyle = CellStyle(
+    bold: true,
+    fontSize: 14,
+    fontColorHex: ExcelColor.fromHexString('#1E293B'),
+  );
+
+  final nowStr = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
+  sheetSummary.appendRow([TextCellValue('Exportado em / Exported on: $nowStr')]);
+  sheetSummary.appendRow([null]);
+
+  sheetSummary.appendRow([TextCellValue(s.total), TextCellValue('')]);
+  sheetSummary.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 3)).cellStyle = subHeaderStyle;
+
+  final kpis = [
+    [s.selectedInventories, sorted.length],
+    [s.localitiesSurveyed(distinctLocalitiesCount), distinctLocalitiesCount],
+    [s.totalRichness, combinedSpeciesList.length],
+    [s.averageRichness, double.parse(averageSpeciesCount.toStringAsFixed(1))],
+    [s.sharedSpecies, sharedAcrossAll.length],
+    [s.exclusiveSpecies, totalExclusiveCount],
+  ];
+
+  for (final kpi in kpis) {
+    sheetSummary.appendRow([_convertToCellValue(kpi[0]), _convertToCellValue(kpi[1])]);
+  }
+
+  sheetSummary.appendRow([null]);
+
+  sheetSummary.appendRow([TextCellValue(s.biodiversityIndices), TextCellValue('')]);
+  final bioHeaderRowIdx = sheetSummary.maxRows - 1;
+  sheetSummary.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: bioHeaderRowIdx)).cellStyle = subHeaderStyle;
+
+  sheetSummary.appendRow([TextCellValue('Métrica / Metric'), TextCellValue('Valor / Value')]);
+  final headerRowIdx = sheetSummary.maxRows - 1;
+  sheetSummary.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: headerRowIdx)).cellStyle = headerStyle;
+  sheetSummary.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: headerRowIdx)).cellStyle = headerStyle;
+
+  final globalMetricsRows = [
+    [s.observedRichnessHillN0, combinedMetrics.richness],
+    [s.totalIndividuals, combinedMetrics.totalIndividuals],
+    [s.shannonWienerIndex, double.parse(combinedMetrics.shannonWiener.toStringAsFixed(3))],
+    [s.simpsonDiversityIndex, double.parse(combinedMetrics.simpsonDiversity.toStringAsFixed(3))],
+    [s.pielouEvennessIndex, double.parse(combinedMetrics.pielouEvenness.toStringAsFixed(3))],
+    [s.hillNumberQ1, double.parse(combinedMetrics.hillQ1.toStringAsFixed(3))],
+    [s.hillNumberQ2, double.parse(combinedMetrics.hillQ2.toStringAsFixed(3))],
+    [s.chao1Estimator, double.parse(combinedMetrics.chao1.toStringAsFixed(1))],
+  ];
+
+  for (final row in globalMetricsRows) {
+    sheetSummary.appendRow([_convertToCellValue(row[0]), _convertToCellValue(row[1])]);
+  }
+
+  sheetSummary.appendRow([null]);
+
+  sheetSummary.appendRow([TextCellValue(s.diversityTable)]);
+  final divHeaderRowIdx = sheetSummary.maxRows - 1;
+  sheetSummary.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: divHeaderRowIdx)).cellStyle = subHeaderStyle;
+
+  final divCols = [
+    s.inventories,
+    'S (N0)',
+    'N',
+    "H'",
+    '1-D',
+    "J'",
+    'N1',
+    'N2',
+    'Chao1',
+  ];
+  sheetSummary.appendRow(divCols.map((c) => TextCellValue(c)).toList());
+  final divTableHeaderIdx = sheetSummary.maxRows - 1;
+  for (var c = 0; c < divCols.length; c++) {
+    sheetSummary.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: divTableHeaderIdx)).cellStyle = headerStyle;
+  }
+
+  for (final m in perInventoryMetrics) {
+    sheetSummary.appendRow([
+      TextCellValue(m.label),
+      IntCellValue(m.richness),
+      IntCellValue(m.totalIndividuals),
+      DoubleCellValue(double.parse(m.shannonWiener.toStringAsFixed(3))),
+      DoubleCellValue(double.parse(m.simpsonDiversity.toStringAsFixed(3))),
+      DoubleCellValue(double.parse(m.pielouEvenness.toStringAsFixed(3))),
+      DoubleCellValue(double.parse(m.hillQ1.toStringAsFixed(3))),
+      DoubleCellValue(double.parse(m.hillQ2.toStringAsFixed(3))),
+      DoubleCellValue(double.parse(m.chao1.toStringAsFixed(1))),
+    ]);
+  }
+
+  // --- SHEET 2: Acumulação e Rarefação ---
+  final sheetAcc = excel[s.speciesAccumulationCurve];
+
+  sheetAcc.appendRow([TextCellValue(s.speciesAccumulationCurve)]);
+  sheetAcc.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0)).cellStyle = CellStyle(
+    bold: true,
+    fontSize: 14,
+    fontColorHex: ExcelColor.fromHexString('#1E293B'),
+  );
+  sheetAcc.appendRow([null]);
+
+  final accHeaders = [
+    'Amostra (Nº)',
+    s.total,
+    s.sample,
+    s.rarefactionCurve,
+  ];
+  sheetAcc.appendRow(accHeaders.map((h) => TextCellValue(h)).toList());
+  for (var c = 0; c < accHeaders.length; c++) {
+    sheetAcc.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: 2)).cellStyle = headerStyle;
+  }
+
+  final maxLen = max(accumulatedData.length, expectedSpots.length);
+  for (var i = 0; i < maxLen; i++) {
+    final xVal = i;
+    final totalY = i < accumulatedData.length ? accumulatedData[i].y.round() : 0;
+    final sampleY = i < accumulatedWithinSample.length ? accumulatedWithinSample[i].y.round() : 0;
+    final expectedY = i < expectedSpots.length ? double.parse(expectedSpots[i].y.toStringAsFixed(2)) : 0.0;
+
+    sheetAcc.appendRow([
+      IntCellValue(xVal),
+      IntCellValue(totalY),
+      IntCellValue(sampleY),
+      DoubleCellValue(expectedY),
+    ]);
+  }
+
+  final accLastRow = 3 + maxLen;
+  sheetAcc.addChart(Chart.line(
+    anchor: CellIndex.indexByString('F3'),
+    title: s.speciesAccumulationCurve,
+    categories: 'A4:A$accLastRow',
+    series: [
+      ChartSeries(name: s.total, values: 'B4:B$accLastRow'),
+      ChartSeries(name: s.sample, values: 'C4:C$accLastRow'),
+      ChartSeries(name: s.rarefactionCurve, values: 'D4:D$accLastRow'),
+    ],
+    width: 520,
+    height: 320,
+  ));
+
+  // --- SHEET 3: Registros por Hora ---
+  final sheetHourly = excel[s.recordsByHour];
+
+  sheetHourly.appendRow([TextCellValue(s.recordsByHour)]);
+  sheetHourly.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0)).cellStyle = CellStyle(
+    bold: true,
+    fontSize: 14,
+    fontColorHex: ExcelColor.fromHexString('#1E293B'),
+  );
+  sheetHourly.appendRow([null]);
+
+  final hourlyHeaders = ['Hora do Dia', 'Total de Registros'];
+  sheetHourly.appendRow(hourlyHeaders.map((h) => TextCellValue(h)).toList());
+  for (var c = 0; c < hourlyHeaders.length; c++) {
+    sheetHourly.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: 2)).cellStyle = headerStyle;
+  }
+
+  for (var hour = 0; hour < 24; hour++) {
+    final hourLabel = '${hour.toString().padLeft(2, '0')}h';
+    final count = recordsPerHour[hour] ?? 0;
+    sheetHourly.appendRow([TextCellValue(hourLabel), IntCellValue(count)]);
+  }
+
+  sheetHourly.addChart(Chart.column(
+    anchor: CellIndex.indexByString('D3'),
+    title: s.recordsByHour,
+    categories: 'A4:A27',
+    series: [
+      ChartSeries(name: s.recordsByHour, values: 'B4:B27'),
+    ],
+    width: 520,
+    height: 320,
+  ));
+
+  // --- SHEET 4: Riqueza por Inventário ---
+  final sheetRichness = excel[s.speciesRichness];
+
+  sheetRichness.appendRow([TextCellValue(s.speciesRichness)]);
+  sheetRichness.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0)).cellStyle = CellStyle(
+    bold: true,
+    fontSize: 14,
+    fontColorHex: ExcelColor.fromHexString('#1E293B'),
+  );
+  sheetRichness.appendRow([null]);
+
+  final richHeaders = ['Nº', 'ID Inventário', 'Localidade', 'Tipo', 'Data', 'Riqueza (S)'];
+  sheetRichness.appendRow(richHeaders.map((h) => TextCellValue(h)).toList());
+  for (var c = 0; c < richHeaders.length; c++) {
+    sheetRichness.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: 2)).cellStyle = headerStyle;
+  }
+
+  for (var i = 0; i < sorted.length; i++) {
+    final inv = sorted[i];
+    final dateStr = inv.startTime != null ? DateFormat('yyyy-MM-dd').format(inv.startTime!) : '-';
+    final richnessCount = getSpeciesRichnessForInventory(inv);
+    final typeName = inventoryTypeFriendlyNames[inv.type] ?? inv.type.name;
+
+    sheetRichness.appendRow([
+      IntCellValue(i + 1),
+      TextCellValue(inv.id),
+      TextCellValue(inv.localityName ?? ''),
+      TextCellValue(typeName),
+      TextCellValue(dateStr),
+      IntCellValue(richnessCount),
+    ]);
+  }
+
+  final richLastRow = 3 + sorted.length;
+  if (sorted.isNotEmpty) {
+    sheetRichness.addChart(Chart.column(
+      anchor: CellIndex.indexByString('H3'),
+      title: s.speciesRichness,
+      categories: 'B4:B$richLastRow',
+      series: [
+        ChartSeries(name: s.speciesRichness, values: 'F4:F$richLastRow'),
+      ],
+      width: 520,
+      height: 320,
+    ));
+  }
+
+  // --- SHEET 5: Status de Conservação ---
+  final sheetCons = excel[s.conservationStatus];
+
+  sheetCons.appendRow([TextCellValue(s.conservationStatus)]);
+  sheetCons.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0)).cellStyle = CellStyle(
+    bold: true,
+    fontSize: 14,
+    fontColorHex: ExcelColor.fromHexString('#1E293B'),
+  );
+  sheetCons.appendRow([null]);
+
+  final consHeaders = ['Categoria IUCN', 'Descrição', 'Nº Espécies', 'Percentual (%)'];
+  sheetCons.appendRow(consHeaders.map((h) => TextCellValue(h)).toList());
+  for (var c = 0; c < consHeaders.length; c++) {
+    sheetCons.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: 2)).cellStyle = headerStyle;
+  }
+
+  final categories = ['LC', 'NT', 'VU', 'EN', 'CR', 'DD'];
+  final categoryNames = {
+    'LC': 'Pouco Preocupante / Least Concern',
+    'NT': 'Quase Ameaçada / Near Threatened',
+    'VU': 'Vulnerável / Vulnerable',
+    'EN': 'Em Perigo / Endangered',
+    'CR': 'Criticamente em Perigo / Critically Endangered',
+    'DD': 'Dados Deficientes / Data Deficient',
+  };
+
+  final totalSpeciesCount = combinedSpeciesList.length;
+  for (final cat in categories) {
+    final count = statusCounts[cat] ?? 0;
+    final pct = totalSpeciesCount > 0 ? (count / totalSpeciesCount * 100) : 0.0;
+    sheetCons.appendRow([
+      TextCellValue(cat),
+      TextCellValue(categoryNames[cat] ?? cat),
+      IntCellValue(count),
+      DoubleCellValue(double.parse(pct.toStringAsFixed(1))),
+    ]);
+  }
+
+  sheetCons.addChart(Chart.column(
+    anchor: CellIndex.indexByString('F3'),
+    title: s.conservationStatus,
+    categories: 'A4:A9',
+    series: [
+      ChartSeries(name: s.conservationStatus, values: 'C4:C9'),
+    ],
+    width: 480,
+    height: 280,
+  ));
+
+  sheetCons.appendRow([null]);
+  sheetCons.appendRow([TextCellValue(s.threatenedSpecies)]);
+  final thHeaderRowIdx = sheetCons.maxRows - 1;
+  sheetCons.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: thHeaderRowIdx)).cellStyle = subHeaderStyle;
+
+  sheetCons.appendRow([TextCellValue('Categoria'), TextCellValue('Nome da Espécie')]);
+  final thHeaderIdx = sheetCons.maxRows - 1;
+  sheetCons.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: thHeaderIdx)).cellStyle = headerStyle;
+  sheetCons.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: thHeaderIdx)).cellStyle = headerStyle;
+
+  for (final cat in ['NT', 'VU', 'EN', 'CR', 'DD']) {
+    final speciesList = threatenedByCategory[cat] ?? [];
+    for (final spName in speciesList) {
+      sheetCons.appendRow([TextCellValue(cat), TextCellValue(spName)]);
+    }
+  }
+
+  // --- SHEET 6: Compartilhadas e Exclusivas ---
+  final sheetShared = excel['Espécies Compartilhadas'];
+
+  sheetShared.appendRow([TextCellValue('${s.sharedSpecies} / ${s.exclusiveSpecies}')]);
+  sheetShared.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0)).cellStyle = CellStyle(
+    bold: true,
+    fontSize: 14,
+    fontColorHex: ExcelColor.fromHexString('#1E293B'),
+  );
+  sheetShared.appendRow([null]);
+
+  sheetShared.appendRow([TextCellValue('${s.sharedSpeciesAcrossAllSelected} (${sharedAcrossAll.length})')]);
+  final shAllRowIdx = sheetShared.maxRows - 1;
+  sheetShared.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: shAllRowIdx)).cellStyle = subHeaderStyle;
+
+  for (final sp in sharedAcrossAll) {
+    sheetShared.appendRow([TextCellValue(sp)]);
+  }
+
+  sheetShared.appendRow([null]);
+
+  sheetShared.appendRow([TextCellValue(s.sharedSpeciesByPair)]);
+  final shPairRowIdx = sheetShared.maxRows - 1;
+  sheetShared.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: shPairRowIdx)).cellStyle = subHeaderStyle;
+
+  sheetShared.appendRow([
+    TextCellValue('Par de Inventários'),
+    TextCellValue('Jaccard (%)'),
+    TextCellValue('Sorensen (%)'),
+    TextCellValue('Qtd Espécies'),
+    TextCellValue('Espécies Compartilhadas'),
+  ]);
+  final shPairHeaderIdx = sheetShared.maxRows - 1;
+  for (var c = 0; c < 5; c++) {
+    sheetShared.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: shPairHeaderIdx)).cellStyle = headerStyle;
+  }
+
+  for (final entry in sharedByPair.entries) {
+    final pairLabel = entry.key;
+    final spList = entry.value;
+    final similarity = similarityByPair[pairLabel];
+    final jaccardPct = similarity != null ? double.parse((similarity.jaccard * 100).toStringAsFixed(1)) : 0.0;
+    final sorensenPct = similarity != null ? double.parse((similarity.sorensen * 100).toStringAsFixed(1)) : 0.0;
+
+    sheetShared.appendRow([
+      TextCellValue(pairLabel),
+      DoubleCellValue(jaccardPct),
+      DoubleCellValue(sorensenPct),
+      IntCellValue(spList.length),
+      TextCellValue(spList.join(', ')),
+    ]);
+  }
+
+  sheetShared.appendRow([null]);
+
+  sheetShared.appendRow([TextCellValue(s.exclusiveSpeciesByInventory)]);
+  final exInvRowIdx = sheetShared.maxRows - 1;
+  sheetShared.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: exInvRowIdx)).cellStyle = subHeaderStyle;
+
+  sheetShared.appendRow([
+    TextCellValue('ID Inventário'),
+    TextCellValue('Qtd Exclusivas'),
+    TextCellValue('Espécies Exclusivas'),
+  ]);
+  final exInvHeaderIdx = sheetShared.maxRows - 1;
+  for (var c = 0; c < 3; c++) {
+    sheetShared.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: exInvHeaderIdx)).cellStyle = headerStyle;
+  }
+
+  for (final entry in exclusiveByInv.entries) {
+    sheetShared.appendRow([
+      TextCellValue(entry.key),
+      IntCellValue(entry.value.length),
+      TextCellValue(entry.value.join(', ')),
+    ]);
+  }
+
+  sheetShared.appendRow([null]);
+
+  sheetShared.appendRow([TextCellValue('Espécies Exclusivas por Par')]);
+  final exPairRowIdx = sheetShared.maxRows - 1;
+  sheetShared.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: exPairRowIdx)).cellStyle = subHeaderStyle;
+
+  sheetShared.appendRow([
+    TextCellValue('Par de Inventários'),
+    TextCellValue('Qtd Exclusivas ao Par'),
+    TextCellValue('Espécies Exclusivas ao Par'),
+  ]);
+  final exPairHeaderIdx = sheetShared.maxRows - 1;
+  for (var c = 0; c < 3; c++) {
+    sheetShared.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: exPairHeaderIdx)).cellStyle = headerStyle;
+  }
+
+  for (final entry in exclusiveByPair.entries) {
+    sheetShared.appendRow([
+      TextCellValue(entry.key),
+      IntCellValue(entry.value.length),
+      TextCellValue(entry.value.join(', ')),
+    ]);
+  }
+
+  return excel;
+}
+
+/// Exports statistics, metrics, tables, and native charts for selected [inventories] to an Excel file and shares it.
+Future<void> exportStatsInventoriesToExcel(BuildContext context, List<Inventory> inventories) async {
+  if (inventories.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(S.of(context).noDataToExport)),
+    );
+    return;
+  }
+
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(S.of(context).exportingPleaseWait)),
+  );
+
+  try {
+    final excel = await _createStatsInventoriesExcel(inventories, context);
+    final fileBytes = excel.save();
+    if (fileBytes == null || fileBytes.isEmpty) {
+      throw Exception('Failed to generate Excel file.');
+    }
+
+    final dateStr = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+    final fileName = 'stats_inventories_$dateStr.xlsx';
+    final tempDir = await getTemporaryDirectory();
+    final filePath = '${tempDir.path}/$fileName';
+    final file = File(filePath);
+    await file.writeAsBytes(fileBytes);
+
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(filePath, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],
+        title: S.of(context).statsExportSubject,
+        subject: S.of(context).statsExportSubject,
+      ),
+    );
+  } catch (error) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(S.of(context).errorExportingInventory(inventories.length, error.toString())),
+      ),
+    );
   }
 }
 

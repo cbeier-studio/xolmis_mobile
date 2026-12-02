@@ -2474,4 +2474,10 @@ class SEn extends S {
 
   @override
   String get apply => 'Apply';
+
+  @override
+  String get exportStatisticsToExcel => 'Export statistics to Excel';
+
+  @override
+  String get statsExportSubject => 'Inventory statistics';
 }

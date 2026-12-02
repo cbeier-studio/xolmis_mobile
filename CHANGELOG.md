@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Added option to export inventory statistics to Excel (.xlsx) with data, biodiversity metrics, and native charts.
 - Added transport mode field in inventory.
 - Added doubtful record field in species record.
 - Added lifer (first record) indicator in inventory species list.

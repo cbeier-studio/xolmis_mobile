@@ -3,6 +3,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:xolmis/utils/themes.dart';
+import 'utils.dart';
 
 import '../data/database/database_helper.dart';
 import '../data/models/nest.dart';
@@ -1132,4 +1133,222 @@ double _logCombination(int n, int k, List<double> logFactorials) {
     return double.negativeInfinity;
   }
   return logFactorials[n] - logFactorials[k] - logFactorials[n - k];
+}
+
+/// Stores Jaccard and Sorensen similarity indices for two species sets.
+class SimilarityIndices {
+  const SimilarityIndices({required this.jaccard, required this.sorensen});
+
+  final double jaccard;
+  final double sorensen;
+}
+
+/// Sorts inventories chronologically (or by ID when dates are missing or equal).
+List<Inventory> getSortedInventoriesForStats(List<Inventory> inventories) {
+  final sorted = List<Inventory>.from(inventories);
+  sorted.sort((a, b) {
+    final aDate = a.startTime ?? a.endTime;
+    final bDate = b.startTime ?? b.endTime;
+
+    if (aDate == null && bDate == null) {
+      return a.id.compareTo(b.id);
+    }
+    if (aDate == null) {
+      return 1;
+    }
+    if (bDate == null) {
+      return -1;
+    }
+
+    final byDate = aDate.compareTo(bDate);
+    if (byDate != 0) {
+      return byDate;
+    }
+    return a.id.compareTo(b.id);
+  });
+  return sorted;
+}
+
+/// Returns true when [inventory] uses detection protocol (transect or point detection).
+bool isDetectionInventory(Inventory inventory) {
+  return inventory.type == InventoryType.invTransectDetection ||
+      inventory.type == InventoryType.invPointDetection;
+}
+
+/// Returns species richness for an inventory.
+int getSpeciesRichnessForInventory(Inventory inventory) {
+  if (isDetectionInventory(inventory)) {
+    return inventory.speciesList.map((s) => s.name).toSet().length;
+  }
+  if (inventory.speciesCount > 0) {
+    return inventory.speciesCount;
+  }
+  return inventory.speciesList.length;
+}
+
+/// Builds hourly occurrence counts using species time or inventory start time fallback.
+Map<int, int> getOccurrencesByHourOfDayWithFallback(List<Inventory> inventories) {
+  final Map<int, int> occurrences = {for (var i = 0; i < 24; i++) i: 0};
+
+  for (final inventory in inventories) {
+    for (final species in inventory.speciesList) {
+      final DateTime? recordTime = species.sampleTime ?? inventory.startTime;
+      if (recordTime != null) {
+        final hour = recordTime.hour;
+        occurrences[hour] = (occurrences[hour] ?? 0) + 1;
+      }
+    }
+  }
+
+  return occurrences;
+}
+
+Set<String> _getSpeciesSetForInventory(Inventory inventory) {
+  return inventory.speciesList.map((species) => species.name).toSet();
+}
+
+List<String> _sortedSpeciesList(Iterable<String> species) {
+  final list = species.toList();
+  list.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return list;
+}
+
+/// Returns species common to all provided inventories.
+List<String> getSharedSpeciesAcrossAll(List<Inventory> inventories) {
+  if (inventories.isEmpty) {
+    return [];
+  }
+
+  final shared = Set<String>.from(_getSpeciesSetForInventory(inventories.first));
+  for (final inventory in inventories.skip(1)) {
+    shared.retainAll(_getSpeciesSetForInventory(inventory));
+  }
+
+  return _sortedSpeciesList(shared);
+}
+
+/// Returns species shared by each pair of inventories.
+Map<String, List<String>> getSharedSpeciesByPair(List<Inventory> inventories) {
+  final result = <String, List<String>>{};
+  final sets = inventories.map(_getSpeciesSetForInventory).toList();
+
+  for (var i = 0; i < inventories.length; i++) {
+    for (var j = i + 1; j < inventories.length; j++) {
+      final pairShared = sets[i].intersection(sets[j]);
+      final pairLabel = '${inventories[i].id} × ${inventories[j].id}';
+      result[pairLabel] = _sortedSpeciesList(pairShared);
+    }
+  }
+
+  return result;
+}
+
+/// Returns species exclusive to a single inventory.
+Map<String, List<String>> getExclusiveSpeciesByInventory(List<Inventory> inventories) {
+  final sets = inventories.map(_getSpeciesSetForInventory).toList();
+  final occurrences = <String, int>{};
+
+  for (final speciesSet in sets) {
+    for (final species in speciesSet) {
+      occurrences[species] = (occurrences[species] ?? 0) + 1;
+    }
+  }
+
+  final result = <String, List<String>>{};
+  for (var i = 0; i < inventories.length; i++) {
+    final inventory = inventories[i];
+    final exclusiveSpecies = sets[i].where((species) => occurrences[species] == 1);
+    result[inventory.id] = _sortedSpeciesList(exclusiveSpecies);
+  }
+
+  return result;
+}
+
+/// Returns species exclusive to each pair of inventories.
+Map<String, List<String>> getExclusiveSpeciesByPair(List<Inventory> inventories) {
+  final result = <String, List<String>>{};
+  final sets = inventories.map(_getSpeciesSetForInventory).toList();
+
+  for (var i = 0; i < inventories.length; i++) {
+    for (var j = i + 1; j < inventories.length; j++) {
+      final exclusiveToFirst = sets[i].difference(sets[j]);
+      final exclusiveToSecond = sets[j].difference(sets[i]);
+      final pairExclusive = {...exclusiveToFirst, ...exclusiveToSecond};
+      final pairLabel = '${inventories[i].id} × ${inventories[j].id}';
+
+      result[pairLabel] = _sortedSpeciesList(pairExclusive);
+    }
+  }
+
+  return result;
+}
+
+/// Calculates Jaccard and Sorensen similarity indices for each pair of inventories.
+Map<String, SimilarityIndices> getSimilarityIndicesByPair(List<Inventory> inventories) {
+  final result = <String, SimilarityIndices>{};
+  final sets = inventories.map(_getSpeciesSetForInventory).toList();
+
+  for (var i = 0; i < inventories.length; i++) {
+    for (var j = i + 1; j < inventories.length; j++) {
+      final pairLabel = '${inventories[i].id} × ${inventories[j].id}';
+      final first = sets[i];
+      final second = sets[j];
+      final intersectionCount = first.intersection(second).length;
+      final unionCount = first.union(second).length;
+      final totalCount = first.length + second.length;
+
+      final jaccard = unionCount > 0 ? intersectionCount / unionCount : 1.0;
+      final sorensen = totalCount > 0 ? (2 * intersectionCount) / totalCount : 1.0;
+
+      result[pairLabel] = SimilarityIndices(jaccard: jaccard, sorensen: sorensen);
+    }
+  }
+
+  return result;
+}
+
+/// Returns species counts per IUCN conservation status category.
+Map<String, int> getConservationStatusCounts(List<Inventory> inventories) {
+  final speciesSet = <String>{};
+  for (final inventory in inventories) {
+    for (final species in inventory.speciesList) {
+      speciesSet.add(species.name);
+    }
+  }
+
+  final counts = {'LC': 0, 'NT': 0, 'VU': 0, 'EN': 0, 'CR': 0, 'DD': 0};
+
+  for (final speciesName in speciesSet) {
+    final status = allSpeciesConservationStatus[speciesName]?.trim().toUpperCase();
+    if (status != null && counts.containsKey(status)) {
+      counts[status] = (counts[status] ?? 0) + 1;
+    }
+  }
+
+  return counts;
+}
+
+/// Returns threatened species grouped by IUCN category.
+Map<String, List<String>> getThreatenedSpeciesByCategory(List<Inventory> inventories) {
+  final categories = ['NT', 'VU', 'EN', 'CR', 'DD'];
+  final grouped = {for (final category in categories) category: <String>{}};
+
+  final speciesSet = <String>{};
+  for (final inventory in inventories) {
+    for (final species in inventory.speciesList) {
+      speciesSet.add(species.name);
+    }
+  }
+
+  for (final speciesName in speciesSet) {
+    final status = allSpeciesConservationStatus[speciesName]?.trim().toUpperCase();
+    if (status != null && grouped.containsKey(status)) {
+      grouped[status]!.add(speciesName);
+    }
+  }
+
+  return {
+    for (final entry in grouped.entries)
+      entry.key: (entry.value.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()))),
+  };
 }

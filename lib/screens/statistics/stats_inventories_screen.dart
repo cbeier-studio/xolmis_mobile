@@ -9,17 +9,11 @@ import '../../providers/inventory_provider.dart';
 import '../../providers/poi_provider.dart';
 import '../../providers/species_provider.dart';
 import '../../widgets/scrollable_chart_indicator.dart';
+import '../../utils/export_utils.dart';
 import '../../utils/statistics_logic.dart';
 import '../../utils/themes.dart';
 import '../../utils/utils.dart';
 import 'inventory_report_screen.dart';
-
-class _SimilarityIndices {
-  const _SimilarityIndices({required this.jaccard, required this.sorensen});
-
-  final double jaccard;
-  final double sorensen;
-}
 
 /// Loader screen that fetches full details for a list of inventory IDs before displaying [StatsInventoriesScreen].
 class StatsInventoriesLoadingScreen extends StatefulWidget {
@@ -90,7 +84,7 @@ class StatsInventoriesScreenState extends State<StatsInventoriesScreen> {
   late Map<String, List<String>> sharedSpeciesByPair = {};
   late Map<String, List<String>> exclusiveSpeciesByInventory = {};
   late Map<String, List<String>> _exclusiveSpeciesByPair = {};
-  late Map<String, _SimilarityIndices> _similarityIndicesByPair = {};
+  late Map<String, SimilarityIndices> _similarityIndicesByPair = {};
   late int exclusiveSpeciesCount = 0;
   late List<FlSpot> sampledSpots = [const FlSpot(0, 0)];
   late List<FlSpot> expectedSpots = [const FlSpot(0, 0)];
@@ -241,7 +235,7 @@ class StatsInventoriesScreenState extends State<StatsInventoriesScreen> {
     return '${first.id} × ${second.id}';
   }
 
-  _SimilarityIndices _calculateSimilarityIndices(Set<String> firstSpecies, Set<String> secondSpecies) {
+  SimilarityIndices _calculateSimilarityIndices(Set<String> firstSpecies, Set<String> secondSpecies) {
     final intersectionCount = firstSpecies.intersection(secondSpecies).length;
     final unionCount = firstSpecies.union(secondSpecies).length;
     final totalCount = firstSpecies.length + secondSpecies.length;
@@ -249,7 +243,7 @@ class StatsInventoriesScreenState extends State<StatsInventoriesScreen> {
     final jaccard = unionCount > 0 ? intersectionCount / unionCount : 1.0;
     final sorensen = totalCount > 0 ? (2 * intersectionCount) / totalCount : 1.0;
 
-    return _SimilarityIndices(jaccard: jaccard, sorensen: sorensen);
+    return SimilarityIndices(jaccard: jaccard, sorensen: sorensen);
   }
 
   Widget _buildSimilarityIndicesBadges(String pairLabel, bool isDark) {
@@ -354,8 +348,8 @@ class StatsInventoriesScreenState extends State<StatsInventoriesScreen> {
     return result;
   }
 
-  Map<String, _SimilarityIndices> _getSimilarityIndicesByPair(List<Inventory> inventories) {
-    final result = <String, _SimilarityIndices>{};
+  Map<String, SimilarityIndices> _getSimilarityIndicesByPair(List<Inventory> inventories) {
+    final result = <String, SimilarityIndices>{};
     final sets = inventories.map(_getSpeciesSetForInventory).toList();
 
     for (var i = 0; i < inventories.length; i++) {
@@ -598,21 +592,13 @@ class StatsInventoriesScreenState extends State<StatsInventoriesScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(S.of(context).statistics),
-        // actions: [
-        //   IconButton(
-        //     icon: const Icon(Icons.print_outlined),
-        //     onPressed: () {
-        //       Navigator.push(
-        //         context,
-        //         MaterialPageRoute(
-        //           builder: (context) => InventoryPdfReportPreviewScreen(
-        //             inventories: widget.inventories,
-        //           ),
-        //         ),
-        //       );
-        //     },
-        //   ),
-        // ],
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.share_outlined),
+            tooltip: S.of(context).exportStatisticsToExcel,
+            onPressed: () => exportStatsInventoriesToExcel(context, widget.inventories),
+          ),
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(

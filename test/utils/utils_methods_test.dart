@@ -375,6 +375,88 @@ void main() {
       expect(result[4], equals(2));
       expect(result[1], equals(0));
     });
+
+    test('getSharedSpeciesAcrossAll returns species present in all inventories', () {
+      final inventories = [
+        Inventory(
+          id: 'inv-1',
+          type: InventoryType.invCasual,
+          duration: 10,
+          speciesList: [
+            Species(inventoryId: 'inv-1', name: 'Species A', isOutOfInventory: false),
+            Species(inventoryId: 'inv-1', name: 'Species B', isOutOfInventory: false),
+          ],
+        ),
+        Inventory(
+          id: 'inv-2',
+          type: InventoryType.invCasual,
+          duration: 10,
+          speciesList: [
+            Species(inventoryId: 'inv-2', name: 'Species B', isOutOfInventory: false),
+            Species(inventoryId: 'inv-2', name: 'Species C', isOutOfInventory: false),
+          ],
+        ),
+      ];
+
+      final shared = getSharedSpeciesAcrossAll(inventories);
+      expect(shared, equals(['Species B']));
+    });
+
+    test('getExclusiveSpeciesByInventory returns species present in only one inventory', () {
+      final inventories = [
+        Inventory(
+          id: 'inv-1',
+          type: InventoryType.invCasual,
+          duration: 10,
+          speciesList: [
+            Species(inventoryId: 'inv-1', name: 'Species A', isOutOfInventory: false),
+            Species(inventoryId: 'inv-1', name: 'Species B', isOutOfInventory: false),
+          ],
+        ),
+        Inventory(
+          id: 'inv-2',
+          type: InventoryType.invCasual,
+          duration: 10,
+          speciesList: [
+            Species(inventoryId: 'inv-2', name: 'Species B', isOutOfInventory: false),
+            Species(inventoryId: 'inv-2', name: 'Species C', isOutOfInventory: false),
+          ],
+        ),
+      ];
+
+      final exclusive = getExclusiveSpeciesByInventory(inventories);
+      expect(exclusive['inv-1'], equals(['Species A']));
+      expect(exclusive['inv-2'], equals(['Species C']));
+    });
+
+    test('getSimilarityIndicesByPair calculates Jaccard and Sorensen indices correctly', () {
+      final inventories = [
+        Inventory(
+          id: 'inv-1',
+          type: InventoryType.invCasual,
+          duration: 10,
+          speciesList: [
+            Species(inventoryId: 'inv-1', name: 'Species A', isOutOfInventory: false),
+            Species(inventoryId: 'inv-1', name: 'Species B', isOutOfInventory: false),
+          ],
+        ),
+        Inventory(
+          id: 'inv-2',
+          type: InventoryType.invCasual,
+          duration: 10,
+          speciesList: [
+            Species(inventoryId: 'inv-2', name: 'Species B', isOutOfInventory: false),
+            Species(inventoryId: 'inv-2', name: 'Species C', isOutOfInventory: false),
+          ],
+        ),
+      ];
+
+      final indices = getSimilarityIndicesByPair(inventories);
+      const pairKey = 'inv-1 × inv-2';
+      expect(indices[pairKey], isNotNull);
+      expect(indices[pairKey]!.jaccard, closeTo(1 / 3, 1e-4));
+      expect(indices[pairKey]!.sorensen, closeTo(0.5, 1e-4));
+    });
   });
 
    group('export_utils.dart', () {
