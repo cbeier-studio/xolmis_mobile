@@ -1963,9 +1963,7 @@ class _InventoriesScreenState extends State<InventoriesScreen> {
                                       editedInventory.id,
                                     );
 
-                                    // If successful, close the dialog
                                     if (screenContext.mounted) {
-                                      Navigator.of(screenContext).pop();
                                       ScaffoldMessenger.of(
                                         screenContext,
                                       ).showSnackBar(
@@ -1994,6 +1992,7 @@ class _InventoriesScreenState extends State<InventoriesScreen> {
                                         ),
                                       );
                                     }
+                                    return;
                                   }
                                 }
 
