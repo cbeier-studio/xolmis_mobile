@@ -125,6 +125,9 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
         final updatedSpecies = existingSpecies.copyWith(count: existingSpecies.count + additionalCount);
         await speciesProvider.updateSpecies(widget.inventory.id, updatedSpecies);
         await _updateSpeciesList(widget.inventory.id);
+        if (mounted) {
+          context.read<InventoryProvider>().updateSpeciesCount(widget.inventory.id);
+        }
         return;
       }
     }
@@ -334,6 +337,7 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
         await speciesProvider.updateSpecies(inventory.id, updatedSpecies);
         await speciesProvider.loadSpeciesForInventory(inventory.id);
         inventory.speciesList = speciesProvider.getSpeciesForInventory(inventory.id);
+        inventoryProvider.updateSpeciesCount(inventory.id);
         continue;
       }
 
@@ -372,6 +376,7 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
       // Reload the species list for the other inventory
       await speciesProvider.loadSpeciesForInventory(inventory.id);
       inventory.speciesList = speciesProvider.getSpeciesForInventory(inventory.id);
+      inventoryProvider.updateSpeciesCount(inventory.id);
     }
   }
 

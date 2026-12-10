@@ -292,7 +292,7 @@ class InventoryProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  /// Recalculates cached species counters for [inventoryId].
+  /// Recalculates cached species and individual counters for [inventoryId].
   void updateSpeciesCount(String inventoryId) {
     final inventory = getInventoryById(inventoryId);
     if (inventory != null) {
@@ -302,6 +302,13 @@ class InventoryProvider with ChangeNotifier {
           speciesList.where((s) => s.isOutOfInventory).length;
       inventory.speciesWithinCount =
           inventory.speciesCount - inventory.speciesOutOfInventoryCount;
+      inventory.individualsCount =
+          speciesList.fold<int>(0, (sum, s) => sum + s.count);
+      inventory.individualsOutOfInventoryCount = speciesList
+          .where((s) => s.isOutOfInventory)
+          .fold<int>(0, (sum, s) => sum + s.count);
+      inventory.individualsWithinCount =
+          inventory.individualsCount - inventory.individualsOutOfInventoryCount;
       speciesCountNotifier.value = inventory.speciesCount;
       notifyListeners();
     }

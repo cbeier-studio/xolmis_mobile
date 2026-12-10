@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../data/models/inventory.dart';
+import '../providers/inventory_provider.dart';
 import '../providers/species_provider.dart';
 import '../providers/poi_provider.dart';
 
@@ -153,10 +154,12 @@ class SpeciesListItemState extends State<SpeciesListItem> {
             IconButton(
               icon: const Icon(Icons.remove_outlined),
               tooltip: S.of(context).decreaseIndividuals,
-              onPressed: () {
+              onPressed: () async {
                 if (mounted && widget.species.count > 0) {
                   final speciesProvider = Provider.of<SpeciesProvider>(context, listen: false);
-                  speciesProvider.decrementIndividualsCount(widget.species);
+                  final inventoryProvider = Provider.of<InventoryProvider>(context, listen: false);
+                  await speciesProvider.decrementIndividualsCount(widget.species);
+                  inventoryProvider.updateSpeciesCount(widget.species.inventoryId);
                 }
               },
             ),
@@ -200,10 +203,12 @@ class SpeciesListItemState extends State<SpeciesListItem> {
             IconButton(
               icon: const Icon(Icons.add_outlined),
               tooltip: S.of(context).increaseIndividuals,
-              onPressed: () {
+              onPressed: () async {
                 if (mounted) {
                   final speciesProvider = Provider.of<SpeciesProvider>(context, listen: false);
-                  speciesProvider.incrementIndividualsCount(widget.species);
+                  final inventoryProvider = Provider.of<InventoryProvider>(context, listen: false);
+                  await speciesProvider.incrementIndividualsCount(widget.species);
+                  inventoryProvider.updateSpeciesCount(widget.species.inventoryId);
                 }
               },
             ),
@@ -326,9 +331,11 @@ class SpeciesListItemState extends State<SpeciesListItem> {
       widget.species.count = newCount;
     });
 
-    // Notify the provider
+    // Notify the providers
     Provider.of<SpeciesProvider>(context, listen: false)
         .updateIndividualsCount(widget.species);
+    Provider.of<InventoryProvider>(context, listen: false)
+        .updateSpeciesCount(widget.species.inventoryId);
   }
 }
 

@@ -481,29 +481,38 @@ class InventoryDao {
   }
 
   /// Returns a summary list of all [Inventory] records including aggregate
-  /// species counts (`speciesCount`, `speciesWithinCount`,
-  /// `speciesOutOfInventoryCount`), but without loading the full [Species],
+  /// species and individual counts (`speciesCount`, `speciesWithinCount`,
+  /// `speciesOutOfInventoryCount`, `individualsCount`, `individualsWithinCount`,
+  /// `individualsOutOfInventoryCount`), but without loading the full [Species],
   /// [Vegetation], or [Weather] sub-lists.
   Future<List<Inventory>> getInventoriesSummary() async {
     final db = await _dbHelper.database;
     try {
-      // JOIN LEFT com COUNT de espécies para preencher especiesCount
+      // LEFT JOIN with aggregate species and individual counts
       final List<Map<String, dynamic>> maps = await db?.rawQuery('''
         SELECT 
           i.*,
           COUNT(s.id) as speciesCount,
           COUNT(CASE WHEN s.isOutOfInventory = 0 THEN 1 END) as speciesWithinCount,
-          COUNT(CASE WHEN s.isOutOfInventory = 1 THEN 1 END) as speciesOutOfInventoryCount
+          COUNT(CASE WHEN s.isOutOfInventory = 1 THEN 1 END) as speciesOutOfInventoryCount,
+          COALESCE(SUM(s.count), 0) as individualsCount,
+          COALESCE(SUM(CASE WHEN s.isOutOfInventory = 0 THEN s.count ELSE 0 END), 0) as individualsWithinCount,
+          COALESCE(SUM(CASE WHEN s.isOutOfInventory = 1 THEN s.count ELSE 0 END), 0) as individualsOutOfInventoryCount
         FROM inventories i
         LEFT JOIN species s ON s.inventoryId = i.id
         GROUP BY i.id
       ''') ?? [];
 
       List<Inventory> inventories = maps.map((map) {
-        final speciesCount = map['speciesCount'] as int? ?? 0;
-        final speciesWithinCount = map['speciesWithinCount'] as int? ?? 0;
+        final speciesCount = (map['speciesCount'] as num?)?.toInt() ?? 0;
+        final speciesWithinCount = (map['speciesWithinCount'] as num?)?.toInt() ?? 0;
         final speciesOutOfInventoryCount =
-            map['speciesOutOfInventoryCount'] as int? ?? 0;
+            (map['speciesOutOfInventoryCount'] as num?)?.toInt() ?? 0;
+        final individualsCount = (map['individualsCount'] as num?)?.toInt() ?? 0;
+        final individualsWithinCount =
+            (map['individualsWithinCount'] as num?)?.toInt() ?? 0;
+        final individualsOutOfInventoryCount =
+            (map['individualsOutOfInventoryCount'] as num?)?.toInt() ?? 0;
         // Cria inventário sem especies/vegetação/clima
         return Inventory.fromMap(
           map,
@@ -513,6 +522,9 @@ class InventoryDao {
           speciesCount: speciesCount,
           speciesWithinCount: speciesWithinCount,
           speciesOutOfInventoryCount: speciesOutOfInventoryCount,
+          individualsCount: individualsCount,
+          individualsWithinCount: individualsWithinCount,
+          individualsOutOfInventoryCount: individualsOutOfInventoryCount,
         );
       }).toList();
 

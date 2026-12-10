@@ -1628,7 +1628,7 @@ class _InventoriesScreenState extends State<InventoriesScreen> {
               return Text('$startStr - $endStr');
             },
           ),
-        // Show the species count as overlapping tags.
+        // Show the species count and optional individuals count as split pills.
         Builder(
           builder: (context) {
             final colorScheme = Theme.of(context).colorScheme;
@@ -1637,40 +1637,87 @@ class _InventoriesScreenState extends State<InventoriesScreen> {
               0,
               inventory.speciesCount,
             );
+            final int individualsTotal = inventory.individualsCount;
+            final int individualsOutCount =
+                inventory.individualsOutOfInventoryCount;
+            final int individualsWithinCount =
+                (individualsTotal - individualsOutCount).clamp(
+                  0,
+                  individualsTotal,
+                );
             final bool useRecordsLabel =
                 inventory.type == InventoryType.invTransectDetection ||
                 inventory.type == InventoryType.invPointDetection;
 
-            return Row(
-              mainAxisSize: MainAxisSize.min,
+            return Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                _buildSpeciesCountSplitPill(
-                  context,
-                  withinCount: withinCount,
-                  outCount: outCount,
-                  primaryColor: colorScheme.primary,
-                  primaryForeground: colorScheme.onPrimary,
-                  secondaryColor: colorScheme.primaryContainer,
-                  secondaryForeground: colorScheme.onPrimaryContainer,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildCountSplitPill(
+                      context,
+                      withinCount: withinCount,
+                      outCount: outCount,
+                      primaryColor: colorScheme.primary,
+                      primaryForeground: colorScheme.onPrimary,
+                      secondaryColor: colorScheme.primaryContainer,
+                      secondaryForeground: colorScheme.onPrimaryContainer,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      useRecordsLabel
+                          ? S.of(context).recordsCount(withinCount + outCount)
+                          : S.of(context).speciesCount(withinCount + outCount),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  useRecordsLabel
-                      ? S.of(context).recordsCount(withinCount + outCount)
-                      : S.of(context).speciesCount(withinCount + outCount),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(width: 8),
-                const Text('•'),
-                const SizedBox(width: 8),
-                Icon(Icons.person, size: 16, color: Theme.of(context).colorScheme.surfaceTint),
-                const SizedBox(width: 4),
-                Text(inventory.totalObservers.toString()),
-                if (inventory.hasMissingCoordinates) ...[
-                  const SizedBox(width: 8),
+                if (individualsTotal > 0) ...[
                   const Text('•'),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.location_off_outlined, size: 16, color: Colors.grey),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildCountSplitPill(
+                        context,
+                        withinCount: individualsWithinCount,
+                        outCount: individualsOutCount,
+                        primaryColor: colorScheme.secondary,
+                        primaryForeground: colorScheme.onSecondary,
+                        secondaryColor: colorScheme.secondaryContainer,
+                        secondaryForeground: colorScheme.onSecondaryContainer,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'ind.',
+                        // S.of(context).individual(individualsTotal),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ],
+                const Text('•'),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.person,
+                      size: 16,
+                      color: Theme.of(context).colorScheme.surfaceTint,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(inventory.totalObservers.toString()),
+                  ],
+                ),
+                if (inventory.hasMissingCoordinates) ...[
+                  const Text('•'),
+                  const Icon(
+                    Icons.location_off_outlined,
+                    size: 16,
+                    color: Colors.grey,
+                  ),
                 ],
               ],
             );
@@ -1806,7 +1853,7 @@ class _InventoriesScreenState extends State<InventoriesScreen> {
     );
   }
 
-  Widget _buildSpeciesCountSplitPill(
+  Widget _buildCountSplitPill(
     BuildContext context, {
     required int withinCount,
     required int outCount,

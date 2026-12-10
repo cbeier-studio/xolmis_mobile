@@ -253,5 +253,113 @@ void main() {
       );
       expect(() => inv.cancelTimer(), returnsNormally);
     });
+
+    test('Inventory constructor derives individuals counts from speciesList', () {
+      final inv = Inventory(
+        id: 'INV-IND-1',
+        type: InventoryType.invTransectCount,
+        duration: 0,
+        speciesList: [
+          Species(
+            id: 1,
+            inventoryId: 'INV-IND-1',
+            name: 'Turdus rufiventris',
+            isOutOfInventory: false,
+            count: 3,
+          ),
+          Species(
+            id: 2,
+            inventoryId: 'INV-IND-1',
+            name: 'Furnarius rufus',
+            isOutOfInventory: true,
+            count: 2,
+          ),
+        ],
+      );
+
+      expect(inv.speciesCount, equals(2));
+      expect(inv.speciesWithinCount, equals(1));
+      expect(inv.speciesOutOfInventoryCount, equals(1));
+      expect(inv.individualsCount, equals(5));
+      expect(inv.individualsWithinCount, equals(3));
+      expect(inv.individualsOutOfInventoryCount, equals(2));
+    });
+
+    test('Inventory.fromMap preserves explicit summary counts and derives counts from speciesList', () {
+      final baseMap = Inventory(
+        id: 'INV-IND-2',
+        type: InventoryType.invPointCount,
+        duration: 10,
+      ).toMap();
+
+      final fromSummary = Inventory.fromMap(
+        baseMap,
+        const [],
+        const [],
+        const [],
+        speciesCount: 3,
+        speciesWithinCount: 2,
+        speciesOutOfInventoryCount: 1,
+        individualsCount: 9,
+        individualsWithinCount: 7,
+        individualsOutOfInventoryCount: 2,
+      );
+
+      expect(fromSummary.individualsCount, equals(9));
+      expect(fromSummary.individualsWithinCount, equals(7));
+      expect(fromSummary.individualsOutOfInventoryCount, equals(2));
+
+      final fromFullList = Inventory.fromMap(
+        baseMap,
+        [
+          Species(
+            id: 1,
+            inventoryId: 'INV-IND-2',
+            name: 'Pitangus sulphuratus',
+            isOutOfInventory: false,
+            count: 4,
+          ),
+          Species(
+            id: 2,
+            inventoryId: 'INV-IND-2',
+            name: 'Zonotrichia capensis',
+            isOutOfInventory: true,
+            count: 1,
+          ),
+        ],
+        const [],
+        const [],
+      );
+
+      expect(fromFullList.individualsCount, equals(5));
+      expect(fromFullList.individualsWithinCount, equals(4));
+      expect(fromFullList.individualsOutOfInventoryCount, equals(1));
+    });
+
+    test('Inventory copyWith and applyPersistedState preserve individuals counts', () {
+      final source = Inventory(
+        id: 'INV-IND-3',
+        type: InventoryType.invTransectCount,
+        duration: 0,
+        individualsCount: 8,
+        individualsWithinCount: 5,
+        individualsOutOfInventoryCount: 3,
+      );
+
+      final copied = source.copyWith(localityName: 'Reserva');
+      expect(copied.individualsCount, equals(8));
+      expect(copied.individualsWithinCount, equals(5));
+      expect(copied.individualsOutOfInventoryCount, equals(3));
+
+      final target = Inventory(
+        id: 'INV-IND-3',
+        type: InventoryType.invTransectCount,
+        duration: 0,
+      );
+      target.applyPersistedState(source);
+      expect(target.individualsCount, equals(8));
+      expect(target.individualsWithinCount, equals(5));
+      expect(target.individualsOutOfInventoryCount, equals(3));
+    });
   });
 }

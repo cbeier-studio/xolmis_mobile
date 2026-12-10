@@ -729,6 +729,9 @@ class Inventory with ChangeNotifier {
   int speciesCount = 0; // Cached count of all species records
   int speciesWithinCount = 0; // Cached count of species inside sample
   int speciesOutOfInventoryCount = 0; // Cached count of species outside sample
+  int individualsCount = 0; // Cached count of all individuals across species
+  int individualsWithinCount = 0; // Cached count of individuals inside sample
+  int individualsOutOfInventoryCount = 0; // Cached count of individuals outside sample
   List<Vegetation> vegetationList;
   List<Weather> weatherList;
   StreamSubscription<void>? _timer;
@@ -797,6 +800,9 @@ class Inventory with ChangeNotifier {
     this.speciesCount = 0,
     this.speciesWithinCount = 0,
     this.speciesOutOfInventoryCount = 0,
+    this.individualsCount = 0,
+    this.individualsWithinCount = 0,
+    this.individualsOutOfInventoryCount = 0,
     this.vegetationList = const [],
     this.weatherList = const [],
     this.currentInterval = 1,
@@ -814,6 +820,12 @@ class Inventory with ChangeNotifier {
       speciesOutOfInventoryCount = speciesList.where((s) => s.isOutOfInventory).length;
       speciesWithinCount = speciesCount - speciesOutOfInventoryCount;
     }
+    if (speciesList.isNotEmpty && individualsCount == 0) {
+      individualsCount = speciesList.fold<int>(0, (sum, s) => sum + s.count);
+      individualsOutOfInventoryCount =
+          speciesList.where((s) => s.isOutOfInventory).fold<int>(0, (sum, s) => sum + s.count);
+      individualsWithinCount = individualsCount - individualsOutOfInventoryCount;
+    }
     if (duration == 0) {
       elapsedTime = 0;
     }
@@ -828,6 +840,9 @@ class Inventory with ChangeNotifier {
     int speciesCount = 0,
     int speciesWithinCount = 0,
     int speciesOutOfInventoryCount = 0,
+    this.individualsCount = 0,
+    this.individualsWithinCount = 0,
+    this.individualsOutOfInventoryCount = 0,
   }) : id = map['id'],
        type = InventoryType.values[map['type']],
        duration = map['duration'],
@@ -873,6 +888,16 @@ class Inventory with ChangeNotifier {
     if (this.speciesWithinCount == 0 && this.speciesCount > 0) {
       this.speciesWithinCount = this.speciesCount - this.speciesOutOfInventoryCount;
     }
+    if (this.individualsCount == 0 && speciesList.isNotEmpty) {
+      this.individualsCount = speciesList.fold<int>(0, (sum, s) => sum + s.count);
+    }
+    if (this.individualsOutOfInventoryCount == 0 && speciesList.isNotEmpty) {
+      this.individualsOutOfInventoryCount =
+          speciesList.where((s) => s.isOutOfInventory).fold<int>(0, (sum, s) => sum + s.count);
+    }
+    if (this.individualsWithinCount == 0 && this.individualsCount > 0) {
+      this.individualsWithinCount = this.individualsCount - this.individualsOutOfInventoryCount;
+    }
   }
 
   /// Returns a copy of this inventory with the provided fields replaced.
@@ -905,6 +930,9 @@ class Inventory with ChangeNotifier {
     int? speciesCount,
     int? speciesWithinCount,
     int? speciesOutOfInventoryCount,
+    int? individualsCount,
+    int? individualsWithinCount,
+    int? individualsOutOfInventoryCount,
     List<Vegetation>? vegetationList,
     List<Weather>? weatherList,
   }) {
@@ -937,6 +965,9 @@ class Inventory with ChangeNotifier {
       speciesCount: speciesCount ?? this.speciesCount,
       speciesWithinCount: speciesWithinCount ?? this.speciesWithinCount,
       speciesOutOfInventoryCount: speciesOutOfInventoryCount ?? this.speciesOutOfInventoryCount,
+      individualsCount: individualsCount ?? this.individualsCount,
+      individualsWithinCount: individualsWithinCount ?? this.individualsWithinCount,
+      individualsOutOfInventoryCount: individualsOutOfInventoryCount ?? this.individualsOutOfInventoryCount,
       vegetationList: vegetationList ?? this.vegetationList,
       weatherList: weatherList ?? this.weatherList,
     );
@@ -1142,6 +1173,9 @@ class Inventory with ChangeNotifier {
     speciesCount = source.speciesCount;
     speciesWithinCount = source.speciesWithinCount;
     speciesOutOfInventoryCount = source.speciesOutOfInventoryCount;
+    individualsCount = source.individualsCount;
+    individualsWithinCount = source.individualsWithinCount;
+    individualsOutOfInventoryCount = source.individualsOutOfInventoryCount;
 
     if (includeCollections) {
       speciesList = source.speciesList;
