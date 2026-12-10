@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Added explicit pause interval history (`inventory_pauses` table, DB v34) and shaded pause regions on inventory species accumulation charts.
 - Added individuals counter pill in the inventories list when the inventory has counted individuals (> 0).
 - Added option to export inventory statistics to Excel (.xlsx) with data, biodiversity metrics, and native charts.
 - Added transport mode field in inventory.
@@ -20,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added species indexes in selected inventories statistics.
 
 ### Changed
+- Replaced scalar pause bookkeeping with a unified deterministic timing calculator (`InventoryTimingCalculator`) across active timers, app lifecycle recovery, inventory details, exports, and SQL sampling-hours statistics.
+- Recording the inactive gap between previous `endTime` and reactivation time as a pause when reactivating a finished inventory.
 - Added help online link in app.
 - Modified CSV and Excel export layout to improve compatibility with other softwares.
 - Edit date, time and coordinates in inventories, nests and specimens.
@@ -30,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Unified field journal export flow using export options dialog and added PDF export support.
 
 ### Fixed
+- Fixed paused time being counted as elapsed time after app resume or process restart, including interval miscalculation in Interval Qualitative inventories when pauses occurred after the last recorded species.
+- Fixed `pauseTimer` overwriting per-interval elapsed time with total elapsed time on Interval Qualitative inventories, and ensured open pauses are closed when stopping an inventory.
 - Fixed black screen after renaming an inventory caused by an extra `Navigator.pop()` call on the parent screen context.
 - Fixed inventory ID UI update when generated via the auto-generate dialog (`_onGenerateIdPressed`).
 - Fixed Excel export cell formatting: integer fields are now formatted as numeric cells and empty/blank fields are exported as true empty cells.

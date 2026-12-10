@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../core/core_consts.dart';
+import '../../utils/inventory_timing_calculator.dart';
 import '../../utils/utils.dart';
 
 import '../daos/inventory_dao.dart';
@@ -704,6 +705,100 @@ class Weather {
   }
 }
 
+/// Represents a single pause interval recorded during an [Inventory].
+///
+/// When [endTime] is `null`, the pause is currently open (ongoing).
+class InventoryPause {
+  int? id;
+  String inventoryId;
+  DateTime startTime;
+  DateTime? endTime;
+
+  /// Creates an [InventoryPause] record.
+  InventoryPause({
+    this.id,
+    required this.inventoryId,
+    required this.startTime,
+    this.endTime,
+  });
+
+  /// Returns `true` while this pause has not yet been closed.
+  bool get isOpen => endTime == null;
+
+  /// Returns the duration of this pause in seconds up to [endTime]
+  /// (or [referenceNow] when the pause is still open).
+  double durationInSeconds({DateTime? referenceNow}) {
+    final effectiveEnd = endTime ?? referenceNow ?? DateTime.now();
+    final diffMs = effectiveEnd.difference(startTime).inMilliseconds;
+    return diffMs <= 0 ? 0.0 : diffMs / 1000.0;
+  }
+
+  /// Creates an [InventoryPause] from a SQLite row map.
+  InventoryPause.fromMap(Map<String, dynamic> map)
+    : id = map['id'] as int?,
+      inventoryId = map['inventoryId'] as String,
+      startTime = DateTime.parse(map['startTime'] as String),
+      endTime = map['endTime'] != null ? DateTime.parse(map['endTime'] as String) : null;
+
+  /// Converts this pause to a SQLite-compatible map.
+  Map<String, dynamic> toMap([String? parentInventoryId]) {
+    return {
+      if (id != null) 'id': id,
+      'inventoryId': parentInventoryId ?? inventoryId,
+      'startTime': startTime.toIso8601String(),
+      'endTime': endTime?.toIso8601String(),
+    };
+  }
+
+  /// Creates an [InventoryPause] from a JSON map.
+  factory InventoryPause.fromJson(
+    Map<String, dynamic> json, {
+    String? fallbackInventoryId,
+  }) {
+    return InventoryPause(
+      id: json['id'] as int?,
+      inventoryId: (json['inventoryId'] as String?) ?? fallbackInventoryId ?? '',
+      startTime: DateTime.parse(json['startTime'] as String),
+      endTime: json['endTime'] != null ? DateTime.parse(json['endTime'] as String) : null,
+    );
+  }
+
+  /// Converts this pause to a JSON-compatible map for export.
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'inventoryId': inventoryId,
+      'startTime': startTime.toIso8601String(),
+      'endTime': endTime?.toIso8601String(),
+    };
+  }
+
+  /// Returns a copy of this pause with the given fields replaced.
+  InventoryPause copyWith({
+    int? id,
+    String? inventoryId,
+    DateTime? startTime,
+    DateTime? endTime,
+    bool clearEndTime = false,
+  }) {
+    return InventoryPause(
+      id: id ?? this.id,
+      inventoryId: inventoryId ?? this.inventoryId,
+      startTime: startTime ?? this.startTime,
+      endTime: clearEndTime ? null : (endTime ?? this.endTime),
+    );
+  }
+
+  @override
+  String toString() {
+    return 'InventoryPause{ '
+        'id: $id, '
+        'inventoryId: $inventoryId, '
+        'startTime: $startTime, '
+        'endTime: $endTime }';
+  }
+}
+
 /// Represents an inventory together with its timing state and child records.
 class Inventory with ChangeNotifier {
   String id;
@@ -734,6 +829,7 @@ class Inventory with ChangeNotifier {
   int individualsOutOfInventoryCount = 0; // Cached count of individuals outside sample
   List<Vegetation> vegetationList;
   List<Weather> weatherList;
+  List<InventoryPause> pausesList;
   StreamSubscription<void>? _timer;
   final ValueNotifier<double> _elapsedTimeNotifier = ValueNotifier<double>(0);
 
@@ -805,12 +901,14 @@ class Inventory with ChangeNotifier {
     this.individualsOutOfInventoryCount = 0,
     this.vegetationList = const [],
     this.weatherList = const [],
+    List<InventoryPause> pausesList = const [],
     this.currentInterval = 1,
     this.intervalsWithoutNewSpecies = 0,
     this.currentIntervalSpeciesCount = 0,
     this.totalPausedTimeInSeconds = 0,
     this.pauseStartTime,
-  }) : transportMode =
+  }) : pausesList = List<InventoryPause>.from(pausesList),
+       transportMode =
            transportMode ??
            ((type == InventoryType.invPointCount || type == InventoryType.invPointDetection)
                ? TransportMode.tmodeNotApplicable
@@ -837,6 +935,7 @@ class Inventory with ChangeNotifier {
     List<Species> speciesList,
     List<Vegetation> vegetationList,
     List<Weather> weatherList, {
+    List<InventoryPause> pausesList = const [],
     int speciesCount = 0,
     int speciesWithinCount = 0,
     int speciesOutOfInventoryCount = 0,
@@ -849,7 +948,7 @@ class Inventory with ChangeNotifier {
        maxSpecies = map['maxSpecies'],
        isPaused = map['isPaused'] == 1,
        isFinished = map['isFinished'] == 1,
-       elapsedTime = map['elapsedTime'],
+       elapsedTime = (map['elapsedTime'] as num?)?.toDouble() ?? 0.0,
        startTime = map['startTime'] != null ? DateTime.parse(map['startTime']) : null,
        endTime = map['endTime'] != null ? DateTime.parse(map['endTime']) : null,
        startLongitude = map['startLongitude'] ?? 0,
@@ -871,14 +970,15 @@ class Inventory with ChangeNotifier {
        currentInterval = map['currentInterval'] ?? 1,
        intervalsWithoutNewSpecies = map['intervalsWithoutNewSpecies'] ?? 0,
        currentIntervalSpeciesCount = map['currentIntervalSpeciesCount'] ?? 0,
-       totalPausedTimeInSeconds = map['totalPausedTimeInSeconds'] ?? 0,
+       totalPausedTimeInSeconds = (map['totalPausedTimeInSeconds'] as num?)?.toDouble() ?? 0.0,
        pauseStartTime = map['pauseStartTime'] != null ? DateTime.parse(map['pauseStartTime']) : null,
        speciesList = speciesList,
        speciesCount = speciesCount,
        speciesWithinCount = speciesWithinCount,
        speciesOutOfInventoryCount = speciesOutOfInventoryCount,
        vegetationList = vegetationList,
-       weatherList = weatherList {
+       weatherList = weatherList,
+       pausesList = List<InventoryPause>.from(pausesList) {
     if (this.speciesCount == 0 && speciesList.isNotEmpty) {
       this.speciesCount = speciesList.length;
     }
@@ -935,6 +1035,7 @@ class Inventory with ChangeNotifier {
     int? individualsOutOfInventoryCount,
     List<Vegetation>? vegetationList,
     List<Weather>? weatherList,
+    List<InventoryPause>? pausesList,
   }) {
     return Inventory(
       id: id ?? this.id,
@@ -970,6 +1071,7 @@ class Inventory with ChangeNotifier {
       individualsOutOfInventoryCount: individualsOutOfInventoryCount ?? this.individualsOutOfInventoryCount,
       vegetationList: vegetationList ?? this.vegetationList,
       weatherList: weatherList ?? this.weatherList,
+      pausesList: pausesList ?? this.pausesList,
     );
   }
 
@@ -1062,14 +1164,22 @@ class Inventory with ChangeNotifier {
       'speciesList': speciesList.map((species) => species.toJson()).toList(),
       'vegetationList': vegetationList.map((vegetation) => vegetation.toJson()).toList(),
       'weatherList': weatherList.map((weather) => weather.toJson()).toList(),
+      'pausesList': pausesList.map((pause) => pause.toJson()).toList(),
     };
   }
 
   /// Creates an [Inventory] instance from a JSON map, including nested
-  /// [Species], [Vegetation], and [Weather] lists.
+  /// [Species], [Vegetation], [Weather], and [InventoryPause] lists.
   factory Inventory.fromJson(Map<String, dynamic> json) {
+    final inventoryId = json['id'] as String;
+    final parsedPauses = (json['pausesList'] as List?)
+            ?.map((item) => InventoryPause.fromJson(item as Map<String, dynamic>, fallbackInventoryId: inventoryId))
+            .toList() ??
+        const <InventoryPause>[];
+    final rawTotalPaused = (json['totalPausedTimeInSeconds'] as num?)?.toDouble() ?? 0.0;
+
     return Inventory(
-      id: json['id'],
+      id: inventoryId,
       type: InventoryType.values[json['type']],
       duration: json['duration'],
       maxSpecies: json['maxSpecies'],
@@ -1091,14 +1201,15 @@ class Inventory with ChangeNotifier {
                       json['type'] == InventoryType.invPointDetection.index)
                   ? TransportMode.tmodeNotApplicable
                   : TransportMode.tmodeWalking),
-      currentInterval: json['currentInterval'],
-      intervalsWithoutNewSpecies: json['intervalsWithoutNewSpecies'],
-      currentIntervalSpeciesCount: json['currentIntervalSpeciesCount'],
-      totalPausedTimeInSeconds: json['totalPausedTimeInSeconds'],
+      currentInterval: json['currentInterval'] ?? 1,
+      intervalsWithoutNewSpecies: json['intervalsWithoutNewSpecies'] ?? 0,
+      currentIntervalSpeciesCount: json['currentIntervalSpeciesCount'] ?? 0,
+      totalPausedTimeInSeconds: rawTotalPaused,
       pauseStartTime: json['pauseStartTime'] != null ? DateTime.parse(json['pauseStartTime']) : null,
       speciesList: (json['speciesList'] as List).map((item) => Species.fromJson(item)).toList(),
       vegetationList: (json['vegetationList'] as List).map((item) => Vegetation.fromJson(item)).toList(),
       weatherList: (json['weatherList'] as List).map((item) => Weather.fromJson(item)).toList(),
+      pausesList: parsedPauses,
     );
   }
 
@@ -1146,8 +1257,14 @@ class Inventory with ChangeNotifier {
   /// timer subscription) while refreshing DB-backed fields.
   ///
   /// When [includeCollections] is `true`, nested lists ([speciesList],
-  /// [vegetationList], [weatherList]) are also replaced with [source] values.
-  void applyPersistedState(Inventory source, {bool includeCollections = false}) {
+  /// [vegetationList], [weatherList], [pausesList]) are also replaced with [source] values.
+  /// When [includePauses] is `true`, [pausesList] is synchronized even if other
+  /// collections are not loaded (such as during lightweight summary refreshes).
+  void applyPersistedState(
+    Inventory source, {
+    bool includeCollections = false,
+    bool includePauses = false,
+  }) {
     duration = source.duration;
     maxSpecies = source.maxSpecies;
     isPaused = source.isPaused;
@@ -1181,6 +1298,9 @@ class Inventory with ChangeNotifier {
       speciesList = source.speciesList;
       vegetationList = source.vegetationList;
       weatherList = source.weatherList;
+      pausesList = List<InventoryPause>.from(source.pausesList);
+    } else if (includePauses) {
+      pausesList = List<InventoryPause>.from(source.pausesList);
     }
 
     _elapsedTimeNotifier.value = elapsedTime;
@@ -1189,15 +1309,93 @@ class Inventory with ChangeNotifier {
     _isFinishedNotifier.value = isFinished;
   }
 
+  /// Returns the currently open pause (`endTime == null`), if any.
+  InventoryPause? get activePause {
+    for (int i = pausesList.length - 1; i >= 0; i--) {
+      if (pausesList[i].isOpen) {
+        return pausesList[i];
+      }
+    }
+    return null;
+  }
+
+  /// Synchronizes summary pause fields ([isPaused], [pauseStartTime], and
+  /// [totalPausedTimeInSeconds]) from [pausesList].
+  void syncPauseSummary({DateTime? now}) {
+    if (pausesList.isEmpty) {
+      if (!isPaused) {
+        pauseStartTime = null;
+      }
+      return;
+    }
+
+    final open = activePause;
+    isPaused = open != null;
+    pauseStartTime = open?.startTime;
+
+    // When paused, persist closed pause duration up to the pause start so
+    // totalPausedTimeInSeconds matches completed pauses until resumed/stopped.
+    final referenceTime = open != null
+        ? open.startTime
+        : (isFinished ? (endTime ?? now ?? DateTime.now()) : (now ?? DateTime.now()));
+    totalPausedTimeInSeconds = InventoryTimingCalculator.totalPausedSeconds(
+      this,
+      now: referenceTime,
+    );
+  }
+
+  /// Recomputes elapsed time, interval counters, and total paused duration
+  /// deterministically using [InventoryTimingCalculator] and updates notifiers.
+  InventoryTimingSnapshot recalculateTimingState({
+    DateTime? now,
+    List<Species>? speciesList,
+    DateTime? lastSpeciesTime,
+  }) {
+    final evaluationNow = now ?? DateTime.now();
+    final snapshot = InventoryTimingCalculator.calculateState(
+      this,
+      now: evaluationNow,
+      speciesList: speciesList ?? this.speciesList,
+      lastSpeciesTime: lastSpeciesTime,
+    );
+
+    elapsedTime = snapshot.elapsedSeconds;
+    currentInterval = snapshot.currentInterval;
+    intervalsWithoutNewSpecies = snapshot.intervalsWithoutNewSpecies;
+    currentIntervalSpeciesCount = snapshot.currentIntervalSpeciesCount;
+    if (pausesList.isNotEmpty) {
+      final open = activePause;
+      final referenceTime = open != null
+          ? open.startTime
+          : (isFinished ? (endTime ?? evaluationNow) : evaluationNow);
+      totalPausedTimeInSeconds = InventoryTimingCalculator.totalPausedSeconds(
+        this,
+        now: referenceTime,
+      );
+    }
+
+    _elapsedTimeNotifier.value = elapsedTime;
+    _elapsedTimeNotifier.notifyListeners();
+    _currentIntervalNotifier.value = currentInterval;
+    _currentIntervalNotifier.notifyListeners();
+    _intervalWithoutSpeciesNotifier.value = intervalsWithoutNewSpecies;
+    _intervalWithoutSpeciesNotifier.notifyListeners();
+    notifyListeners();
+
+    return snapshot;
+  }
+
   /// Starts the inventory countdown timer, ticking every 5 seconds.
   ///
-  /// Does nothing if [duration] is `0`. On each tick, the elapsed time is
-  /// incremented and persisted via [inventoryDao]. For
+  /// Does nothing if [duration] is `0`. On each tick, timing state is
+  /// recomputed deterministically from [startTime] and [pausesList] via
+  /// [recalculateTimingState] and persisted through [inventoryDao]. For
   /// [InventoryType.invIntervalQualitative] inventories, interval transitions
-  /// and the three-intervals-without-new-species auto-finish rule are also
-  /// evaluated. For other timed types the inventory finishes as soon as
-  /// `elapsedTime >= duration * 60`. When the inventory finishes automatically,
-  /// [stopTimer] is called and a local notification is shown.
+  /// and the three-intervals-without-new-species auto-finish rule are evaluated.
+  /// For [InventoryType.invTimedQualitative] and fixed-duration timed types,
+  /// the inventory finishes automatically when `elapsedTime >= duration * 60`.
+  /// When finished automatically, [stopTimer] is called and a local notification
+  /// is shown.
   Future<void> startTimer(BuildContext context, InventoryDao inventoryDao) async {
     debugPrint(
       'START_TIMER_CALLED for inventory $id. Current state: isFinished=$isFinished, isPaused=$isPaused, duration=$duration',
@@ -1222,76 +1420,48 @@ class Inventory with ChangeNotifier {
       _timer = Stream<void>.periodic(const Duration(seconds: 5)).listen((_) async {
         // Only process things if inventory is not paused or finished
         if (!isPaused && !isFinished) {
-          if (pauseStartTime != null) {
-            // 1. Calculate the pause duration that just finished.
-            final pauseDuration = DateTime.now().difference(pauseStartTime!).inSeconds.toDouble();
-            // 2. Accumulate this duration in the total paused time.
-            totalPausedTimeInSeconds += pauseDuration;
-            // 3. Clear the `pauseStartTime`, because the pause finished.
-            pauseStartTime = null;
-          }
+          final now = DateTime.now();
 
-          if (elapsedTime == 0) {
-            updateElapsedTime(0);
-            // If elapsed time is zero, update it in the database
-            await inventoryDao.updateInventoryElapsedTime(id, elapsedTime);
-          }
+          if (startTime != null) {
+            final previousInterval = currentInterval;
+            final previousIntervalsWithoutNewSpecies = intervalsWithoutNewSpecies;
+            final previousCurrentIntervalSpeciesCount = currentIntervalSpeciesCount;
+            final oldElapsedTime = elapsedTime;
 
-          // Update the elapsed time every 5 seconds
-          final oldElapsedTime = elapsedTime;
-          updateElapsedTime(elapsedTime += 5);
-          debugPrint('TIMER_TICK for $id: elapsedTime changed from $oldElapsedTime to $elapsedTime.');
-          await inventoryDao.updateInventoryElapsedTime(id, elapsedTime);
-
-          // Elapsed time reach the defined duration
-          if (elapsedTime >= duration * 60 && !isFinished) {
+            final snapshot = recalculateTimingState(now: now);
             debugPrint(
-              'TIMER_TICK for $id: Interval duration reached! (elapsedTime: $elapsedTime >= ${duration * 60})',
+              'TIMER_TICK for $id: elapsedTime changed from ${oldElapsedTime.toStringAsFixed(2)} to ${elapsedTime.toStringAsFixed(2)}, '
+              'currentInterval=$currentInterval, intervalsWithoutNewSpecies=$intervalsWithoutNewSpecies.',
             );
 
-            // If inventory type is intervaled
+            await inventoryDao.updateInventoryElapsedTime(id, elapsedTime);
             if (type == InventoryType.invIntervalQualitative) {
-              // Increment the currentInterval counter
-              currentInterval++;
-              updateCurrentInterval(currentInterval);
-              await inventoryDao.updateInventoryCurrentInterval(id, currentInterval);
-
-              if (currentIntervalSpeciesCount == 0) {
-                // If no new species on interval, increment counter
-                intervalsWithoutNewSpecies++;
-              } else {
-                // If has new species on interval, reset counter
-                intervalsWithoutNewSpecies = 0;
+              if (currentInterval != previousInterval) {
+                await inventoryDao.updateInventoryCurrentInterval(id, currentInterval);
               }
-              await inventoryDao.updateInventoryIntervalsWithoutSpecies(id, intervalsWithoutNewSpecies);
-              intervalWithoutSpeciesNotifier.value = intervalsWithoutNewSpecies;
-              intervalWithoutSpeciesNotifier.notifyListeners();
-              // Every interval, reset species counter
-              await inventoryDao.updateInventoryCurrentIntervalSpeciesCount(id, 0);
-              currentIntervalSpeciesCount = 0;
-
-              if (intervalsWithoutNewSpecies == 3) {
-                // If 3 intervals without species is reached, finish inventory
-                _autoFinished = true;
-                debugPrint('!!! AUTO-FINISH condition met for $id: intervalsWithoutNewSpecies is 3.');
-              } else {
-                // Else, reset elapsed time for new interval
-                updateElapsedTime(0.0);
-                await inventoryDao.updateInventoryElapsedTime(id, elapsedTime);
+              if (intervalsWithoutNewSpecies != previousIntervalsWithoutNewSpecies) {
+                await inventoryDao.updateInventoryIntervalsWithoutSpecies(id, intervalsWithoutNewSpecies);
               }
-            } else {
-              // If other type of timed inventory, finish inventory if duration is reached
-              _autoFinished = true;
-              debugPrint('!!! AUTO-FINISH condition met for $id: Timed inventory duration reached.');
+              if (currentIntervalSpeciesCount != previousCurrentIntervalSpeciesCount) {
+                await inventoryDao.updateInventoryCurrentIntervalSpeciesCount(id, currentIntervalSpeciesCount);
+              }
             }
 
-            if (isAutoFinished() && !isFinished) {
-              debugPrint('>>> Calling stopTimer() automatically for $id...');
+            if (snapshot.shouldAutoFinish && !isFinished) {
+              _autoFinished = true;
+              debugPrint('>>> Auto-finish condition met for $id. Calling stopTimer()...');
               await stopTimer(context.mounted ? context : null, inventoryDao);
-              // If finished automatically, show a notification
               await showNotification(flutterLocalNotificationsPlugin);
-
               debugPrint('stopTimer called automatically: $elapsedTime of ${duration * 60}');
+            }
+          } else {
+            // Fallback when startTime is missing
+            updateElapsedTime(elapsedTime + 5);
+            await inventoryDao.updateInventoryElapsedTime(id, elapsedTime);
+            if (elapsedTime >= duration * 60 && !isFinished) {
+              _autoFinished = true;
+              await stopTimer(context.mounted ? context : null, inventoryDao);
+              await showNotification(flutterLocalNotificationsPlugin);
             }
           }
         }
@@ -1300,8 +1470,8 @@ class Inventory with ChangeNotifier {
     notifyListeners();
   }
 
-  /// Pauses the running timer, recording the pause start time and persisting
-  /// the inventory state via [inventoryDao].
+  /// Pauses the running timer, inserting an open [InventoryPause] interval and
+  /// persisting the inventory state via [inventoryDao].
   ///
   /// Does nothing if the inventory is already paused.
   Future<void> pauseTimer(InventoryDao inventoryDao) async {
@@ -1311,26 +1481,26 @@ class Inventory with ChangeNotifier {
     }
     debugPrint('PAUSING inventory $id...');
     _timer?.pause();
+
+    final now = DateTime.now();
+    final newPause = InventoryPause(
+      inventoryId: id,
+      startTime: now,
+    );
+    pausesList.add(newPause);
     isPaused = true;
-    pauseStartTime = DateTime.now();
+    pauseStartTime = now;
 
-    if (startTime != null) {
-      final now = DateTime.now();
-      final grossSeconds = now.difference(startTime!).inSeconds.toDouble();
-      final netSeconds = grossSeconds - totalPausedTimeInSeconds;
-      elapsedTime = netSeconds < 0 ? 0 : netSeconds;
-    }
-
-    elapsedTimeNotifier.value = elapsedTime;
+    recalculateTimingState(now: now);
     debugPrint('...PAUSED inventory $id at $pauseStartTime. Current elapsedTime: $elapsedTime');
-    elapsedTimeNotifier.notifyListeners();
-    notifyListeners();
+
+    await inventoryDao.insertInventoryPause(newPause);
     await inventoryDao.updateInventory(this);
   }
 
-  /// Resumes a paused timer, accumulating the paused duration into
-  /// [totalPausedTimeInSeconds] and persisting the inventory state via
-  /// [inventoryDao].
+  /// Resumes a paused timer, closing any open [InventoryPause] interval,
+  /// recalculating [totalPausedTimeInSeconds] and elapsed state, and persisting
+  /// via [inventoryDao].
   ///
   /// Restarts the timer from scratch (via [startTimer]) if no paused timer
   /// subscription exists. Does nothing if the inventory is not currently paused.
@@ -1341,37 +1511,58 @@ class Inventory with ChangeNotifier {
     }
     debugPrint('RESUMING inventory $id...');
 
-    if (isPaused) {
-      isPaused = false;
-      if (_timer?.isPaused == true) {
-        if (pauseStartTime != null) {
-          // 1. Calculate the pause duration that just finished.
-          final pauseDuration = DateTime.now().difference(pauseStartTime!).inSeconds.toDouble();
-          debugPrint('...Calculated pause duration for $id: $pauseDuration seconds.');
-          // 2. Accumulate this duration in the total paused time.
-          totalPausedTimeInSeconds += pauseDuration;
-          debugPrint('...New totalPausedTimeInSeconds for $id: $totalPausedTimeInSeconds seconds.');
-          // 3. Clear the `pauseStartTime`, because the pause finished.
-          pauseStartTime = null;
+    final now = DateTime.now();
+    final currentOpenPause = activePause;
+
+    if (currentOpenPause != null) {
+      // Keep compatibility if pauseStartTime was updated directly before resuming.
+      if (pauseStartTime != null && pauseStartTime != currentOpenPause.startTime) {
+        currentOpenPause.startTime = pauseStartTime!;
+        if (currentOpenPause.id != null) {
+          await inventoryDao.updateInventoryPause(currentOpenPause);
         }
-        // If the timer was paused, resume it
-        debugPrint('...Resuming existing timer for $id.');
-        _timer?.resume();
-      } else {
-        // If not paused, start it again
-        debugPrint('...No existing timer found for $id, calling startTimer() to recreate it.');
-        startTimer(context, inventoryDao);
       }
-    } else {
-      // If not paused, it means it was stopped.
-      // We need to start it again.
-      debugPrint('...No existing timer found for $id, calling startTimer() to recreate it.');
-      startTimer(context, inventoryDao);
+      for (final pause in pausesList) {
+        if (pause.isOpen) {
+          pause.endTime = now;
+        }
+      }
+      await inventoryDao.closeOpenPausesForInventory(id, now);
+    } else if (pauseStartTime != null) {
+      // Legacy active inventory without rows in `inventory_pauses`.
+      if (pausesList.isEmpty && totalPausedTimeInSeconds > 0) {
+        final pauseDurationMs = now.difference(pauseStartTime!).inMilliseconds;
+        if (pauseDurationMs > 0) {
+          totalPausedTimeInSeconds += pauseDurationMs / 1000.0;
+        }
+      } else {
+        final closedPause = InventoryPause(
+          inventoryId: id,
+          startTime: pauseStartTime!,
+          endTime: now,
+        );
+        pausesList.add(closedPause);
+        await inventoryDao.insertInventoryPause(closedPause);
+      }
     }
-    elapsedTimeNotifier.value = elapsedTime.toDouble();
-    elapsedTimeNotifier.notifyListeners();
-    notifyListeners();
+
+    isPaused = false;
+    pauseStartTime = null;
+    syncPauseSummary(now: now);
+    recalculateTimingState(now: now);
+
+    debugPrint(
+      '...RESUMED inventory $id at $now. totalPausedTimeInSeconds=$totalPausedTimeInSeconds, elapsedTime=$elapsedTime',
+    );
     await inventoryDao.updateInventory(this);
+
+    if (_timer?.isPaused == true) {
+      debugPrint('...Resuming existing timer for $id.');
+      _timer?.resume();
+    } else if (duration > 0 && !isFinished && context.mounted) {
+      debugPrint('...No existing timer found for $id, calling startTimer() to recreate it.');
+      await startTimer(context, inventoryDao);
+    }
   }
 
   /// Cancels the running timer subscription, if any.
@@ -1381,8 +1572,9 @@ class Inventory with ChangeNotifier {
     _timer = null;
   }
 
-  /// Stops the timer, marks the inventory as finished, records [endTime] and
-  /// end coordinates, and persists the final state via [inventoryDao].
+  /// Stops the timer, closes any open pause interval, marks the inventory as
+  /// finished, records [endTime] (`DateTime.now()`) and end coordinates, and
+  /// persists the final state via [inventoryDao].
   ///
   /// Does nothing if the inventory is already finished.
   Future<void> stopTimer(BuildContext? context, InventoryDao inventoryDao) async {
@@ -1395,13 +1587,49 @@ class Inventory with ChangeNotifier {
     _timer?.cancel();
     _timer = null;
 
+    final now = DateTime.now();
+
+    // Close any ongoing pause before marking the inventory as finished.
+    final currentOpenPause = activePause;
+    if (currentOpenPause != null) {
+      if (pauseStartTime != null && pauseStartTime != currentOpenPause.startTime) {
+        currentOpenPause.startTime = pauseStartTime!;
+        if (currentOpenPause.id != null) {
+          await inventoryDao.updateInventoryPause(currentOpenPause);
+        }
+      }
+      for (final pause in pausesList) {
+        if (pause.isOpen) {
+          pause.endTime = now;
+        }
+      }
+      await inventoryDao.closeOpenPausesForInventory(id, now);
+    } else if (isPaused && pauseStartTime != null) {
+      if (pausesList.isEmpty && totalPausedTimeInSeconds > 0) {
+        final pauseDurationMs = now.difference(pauseStartTime!).inMilliseconds;
+        if (pauseDurationMs > 0) {
+          totalPausedTimeInSeconds += pauseDurationMs / 1000.0;
+        }
+      } else {
+        final closedPause = InventoryPause(
+          inventoryId: id,
+          startTime: pauseStartTime!,
+          endTime: now,
+        );
+        pausesList.add(closedPause);
+        await inventoryDao.insertInventoryPause(closedPause);
+      }
+    }
+
     isFinished = true;
     isFinishedNotifier.value = isFinished;
     isPaused = false;
-    elapsedTimeNotifier.value = elapsedTime;
+    pauseStartTime = null;
+    endTime = now;
 
-    // Define endTime, endLatitude and endLongitude when finishing the inventory
-    endTime = DateTime.now();
+    syncPauseSummary(now: now);
+    recalculateTimingState(now: now);
+
     if (context != null && context.mounted) {
       Position? position = await getPosition(context);
       if (position != null) {

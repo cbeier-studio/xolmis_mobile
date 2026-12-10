@@ -39,7 +39,7 @@ class DatabaseHelper {
     String path = join(await getDatabasesPath(), 'xolmis_database.db');
     return await openDatabase(
       path,
-      version: 33,
+      version: 34,
       onCreate: _createTables,
       onUpgrade: _upgradeTables,
       onConfigure: (db) async {
@@ -77,6 +77,15 @@ class DatabaseHelper {
           notes TEXT,
           isDiscarded INTEGER,
           transportMode INTEGER
+        )
+      ''');
+    await db.execute('''
+        CREATE TABLE inventory_pauses(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          inventoryId TEXT NOT NULL,
+          startTime TEXT NOT NULL,
+          endTime TEXT,
+          FOREIGN KEY (inventoryId) REFERENCES inventories(id) ON DELETE CASCADE
         )
       ''');
     await db.execute('''
@@ -375,6 +384,7 @@ class DatabaseHelper {
   Future<void> _createPerformanceIndexes(Database db) async {
     await db.execute('CREATE INDEX IF NOT EXISTS idx_species_name ON species(name)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_inventories_is_finished ON inventories(isFinished)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_inventory_pauses_inventory_id ON inventory_pauses(inventoryId)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_species_is_out_of_inventory ON species(isOutOfInventory)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_nests_found_time ON nests(foundTime DESC)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_nests_species_name ON nests(speciesName)');
@@ -642,6 +652,55 @@ class DatabaseHelper {
     }
     if (oldVersion < 33) {
       await _migrateSpeciesActivitiesToV33(db);
+    }
+    if (oldVersion < 34) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS inventory_pauses(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          inventoryId TEXT NOT NULL,
+          startTime TEXT NOT NULL,
+          endTime TEXT,
+          FOREIGN KEY (inventoryId) REFERENCES inventories(id) ON DELETE CASCADE
+        )
+      ''');
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_inventory_pauses_inventory_id ON inventory_pauses(inventoryId)',
+      );
+      await _migrateActivePausesToV34(db);
+    }
+  }
+
+  /// Migrates legacy active pauses stored in `inventories.pauseStartTime` into `inventory_pauses`.
+  Future<void> _migrateActivePausesToV34(Database db) async {
+    final pausedRows = await db.query(
+      'inventories',
+      columns: ['id', 'pauseStartTime'],
+      where: 'isPaused = 1 AND pauseStartTime IS NOT NULL',
+    );
+
+    for (final row in pausedRows) {
+      final inventoryId = row['id'] as String?;
+      final pauseStartTime = row['pauseStartTime'] as String?;
+      if (inventoryId == null || pauseStartTime == null || pauseStartTime.isEmpty) {
+        continue;
+      }
+
+      final existingOpen = await db.query(
+        'inventory_pauses',
+        columns: ['id'],
+        where: 'inventoryId = ? AND endTime IS NULL',
+        whereArgs: [inventoryId],
+        limit: 1,
+      );
+      if (existingOpen.isNotEmpty) {
+        continue;
+      }
+
+      await db.insert('inventory_pauses', {
+        'inventoryId': inventoryId,
+        'startTime': pauseStartTime,
+        'endTime': null,
+      });
     }
   }
 

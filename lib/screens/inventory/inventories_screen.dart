@@ -2074,22 +2074,11 @@ class _InventoriesScreenState extends State<InventoriesScreen> {
                               sheetContentContext,
                               Icons.undo_outlined,
                               S.of(sheetContentContext).reactivate,
-                              () {
+                              () async {
                                 Navigator.of(sheetContentContext).pop();
-                                inventory.updateElapsedTime(0);
-                                inventory.updateCurrentInterval(
-                                  inventory.currentInterval + 1,
-                                );
-                                inventory.currentIntervalSpeciesCount = 0;
-                                inventory.intervalsWithoutNewSpecies = 0;
-                                inventory.intervalWithoutSpeciesNotifier.value =
-                                    inventory.intervalsWithoutNewSpecies;
-                                inventory.updateIsFinished(false);
-                                inventoryProvider.updateInventory(inventory);
-                                inventoryProvider.startInventoryTimer(
+                                await inventoryProvider.reactivateInventory(
                                   screenContext,
                                   inventory,
-                                  inventoryDao,
                                 );
                               },
                             ),

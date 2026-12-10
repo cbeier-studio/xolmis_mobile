@@ -60,8 +60,13 @@ class InventoryProvider with ChangeNotifier {
     Inventory target,
     Inventory source, {
     bool includeCollections = false,
+    bool includePauses = false,
   }) {
-    target.applyPersistedState(source, includeCollections: includeCollections);
+    target.applyPersistedState(
+      source,
+      includeCollections: includeCollections,
+      includePauses: includePauses,
+    );
   }
 
   /// Notifies listeners without changing provider state.
@@ -239,20 +244,84 @@ class InventoryProvider with ChangeNotifier {
     }
   }
 
-  /// Pauses the runtime timer for [inventory].
-  void pauseInventoryTimer(Inventory inventory, InventoryDao inventoryDao) {
+  /// Pauses the runtime timer for [inventory] and persists the new pause interval.
+  Future<void> pauseInventoryTimer(Inventory inventory, InventoryDao inventoryDao) async {
     debugPrint('[PROVIDER] Commanding PAUSE timer for ${inventory.id}');
-    inventory.pauseTimer(inventoryDao);
-    updateInventory(inventory);
-    // notifyListeners();
+    await inventory.pauseTimer(inventoryDao);
+    _syncCachedInventoryReference(inventory);
+    notifyListeners();
   }
 
-  /// Resumes the runtime timer for [inventory].
-  void resumeInventoryTimer(BuildContext context, Inventory inventory, InventoryDao inventoryDao) {
+  /// Resumes the runtime timer for [inventory] and closes any open pause interval.
+  Future<void> resumeInventoryTimer(BuildContext context, Inventory inventory, InventoryDao inventoryDao) async {
     debugPrint('[PROVIDER] Commanding RESUME timer for ${inventory.id}');
-    inventory.resumeTimer(context, inventoryDao);
-    updateInventory(inventory);
-    // notifyListeners();
+    await inventory.resumeTimer(context, inventoryDao);
+    _syncCachedInventoryReference(inventory);
+    notifyListeners();
+  }
+
+  /// Reactivates a finished [inventory], recording the gap between its previous
+  /// `endTime` and now as a pause interval so that inactive time is never counted
+  /// as elapsed sampling time.
+  Future<void> reactivateInventory(BuildContext context, Inventory inventory) async {
+    debugPrint('[PROVIDER] Reactivating inventory: ${inventory.id}');
+    final now = DateTime.now();
+
+    // Ensure full pause and species history is loaded before updating timing state.
+    if (inventory.pausesList.isEmpty) {
+      inventory.pausesList = await _inventoryDao.getPausesByInventory(inventory.id);
+    }
+    if (inventory.speciesList.isEmpty) {
+      await _speciesProvider.loadSpeciesForInventory(inventory.id);
+      inventory.speciesList = _speciesProvider.getSpeciesForInventory(inventory.id);
+    }
+
+    final previousEndTime = inventory.endTime;
+    if (previousEndTime != null && now.isAfter(previousEndTime)) {
+      final reactivationPause = InventoryPause(
+        inventoryId: inventory.id,
+        startTime: previousEndTime,
+        endTime: now,
+      );
+      await _inventoryDao.insertInventoryPause(reactivationPause);
+      inventory.pausesList.add(reactivationPause);
+    }
+
+    inventory.endTime = null;
+    inventory.isPaused = false;
+    inventory.pauseStartTime = null;
+    inventory.syncPauseSummary(now: now);
+
+    // Reset auto-finish counters before recalculating so the reactivated session
+    // gets a fresh grace period if it had previously auto-finished.
+    inventory.updateIntervalsWithoutNewSpecies(0);
+    inventory.updateIsFinished(false);
+    inventory.recalculateTimingState(now: now);
+
+    await updateInventory(inventory);
+    if (context.mounted) {
+      startInventoryTimer(context, inventory, _inventoryDao);
+    }
+  }
+
+  /// Replaces persisted pause records for [inventoryId] and updates the cached instance.
+  Future<void> replaceInventoryPauses(String inventoryId, List<InventoryPause> pauses) async {
+    await _inventoryDao.replaceInventoryPauses(inventoryId, pauses);
+    final cached = _inventoryMap[inventoryId];
+    if (cached != null) {
+      cached.pausesList = List<InventoryPause>.from(pauses);
+      cached.syncPauseSummary();
+    }
+    notifyListeners();
+  }
+
+  void _syncCachedInventoryReference(Inventory inventory) {
+    final index = _inventories.indexWhere((inv) => inv.id == inventory.id);
+    if (index != -1) {
+      _inventories[index] = inventory;
+    }
+    _inventoryMap[inventory.id] = inventory;
+    inventoryFinishedNotifier.value = inventory.isFinished;
   }
 
   /// Changes an inventory identifier in storage and updates cached references.
@@ -371,7 +440,7 @@ class InventoryProvider with ChangeNotifier {
       for (var dbInventory in inventoriesFromDb) {
         if (_inventoryMap.containsKey(dbInventory.id)) {
           final memoryInventory = _inventoryMap[dbInventory.id]!;
-          _syncInventoryInstance(memoryInventory, dbInventory);
+          _syncInventoryInstance(memoryInventory, dbInventory, includePauses: true);
         } else {
           _inventories.add(dbInventory);
           _inventoryMap[dbInventory.id] = dbInventory;

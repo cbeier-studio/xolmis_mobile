@@ -32,6 +32,19 @@ Table inventories {
     }
 }
 
+Table inventory_pauses {
+    id integer [primary key, increment]
+    inventoryId text [not null]
+    startTime text [not null]
+    endTime text
+
+    indexes {
+        inventoryId [name: 'idx_inventory_pauses_inventory_id']
+    }
+}
+
+Ref: inventory_pauses.inventoryId > inventories.id [delete: cascade]
+
 Table species {
     id integer [primary key, increment]
     inventoryId text [not null]

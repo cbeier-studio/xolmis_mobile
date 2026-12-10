@@ -25,6 +25,7 @@ import 'vegetation_tab.dart';
 import 'weather_tab.dart';
 import '../../core/core_consts.dart';
 import '../../utils/export_utils.dart';
+import '../../utils/inventory_timing_calculator.dart';
 import '../../services/inventory_completion_service.dart';
 import '../../generated/l10n.dart';
 
@@ -958,30 +959,9 @@ class _InventoryElapsedTimeWidgetState
     super.dispose();
   }
 
-  /// Calculates net active elapsed seconds since the inventory started.
-  double _calculateElapsedSeconds() {
-    final inventory = widget.inventory;
-    if (inventory.startTime == null || inventory.isPaused) {
-      return inventory.elapsedTime;
-    }
-
-    if (inventory.isFinished) {
-      if (inventory.endTime != null) {
-        final gross =
-            inventory.endTime!.difference(inventory.startTime!).inSeconds.toDouble();
-        final net = gross - inventory.totalPausedTimeInSeconds;
-        return net < 0 ? 0 : net;
-      }
-      return inventory.elapsedTime;
-    }
-
-    final now = DateTime.now();
-    double totalPaused = inventory.totalPausedTimeInSeconds;
-
-    final grossSeconds =
-        now.difference(inventory.startTime!).inSeconds.toDouble();
-    final netSeconds = grossSeconds - totalPaused;
-    return netSeconds < 0 ? 0 : netSeconds;
+  /// Computes a consistent timing snapshot for the inventory.
+  InventoryTimingSnapshot _calculateTimingSnapshot() {
+    return InventoryTimingCalculator.calculateState(widget.inventory);
   }
 
   /// Formats seconds into MM:SS string, or HH:MM:SS if [showHours] is true or total seconds >= 3600.
@@ -1006,7 +986,8 @@ class _InventoryElapsedTimeWidgetState
   @override
   Widget build(BuildContext context) {
     final inventory = widget.inventory;
-    final elapsedSecs = _calculateElapsedSeconds();
+    final snapshot = _calculateTimingSnapshot();
+    final elapsedSecs = snapshot.totalNetActiveSeconds;
     final showHours = elapsedSecs >= 3600;
     final elapsedText = _formatTime(elapsedSecs, showHours: showHours);
     final primaryColor = Theme.of(context).colorScheme.primary;
@@ -1014,8 +995,11 @@ class _InventoryElapsedTimeWidgetState
 
     if (inventory.duration > 0 && !inventory.isFinished) {
       final totalSecs = inventory.duration * 60;
-      final remainingSecs = totalSecs - elapsedSecs;
-      final remainingText = _formatTime(remainingSecs < 0 ? 0 : remainingSecs, showHours: showHours);
+      final remainingSecs = totalSecs - snapshot.elapsedSeconds;
+      final remainingText = _formatTime(
+        remainingSecs < 0 ? 0 : remainingSecs,
+        showHours: remainingSecs >= 3600,
+      );
 
       return Row(
         mainAxisSize: MainAxisSize.min,

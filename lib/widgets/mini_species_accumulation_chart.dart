@@ -44,6 +44,7 @@ class MiniSpeciesAccumulationChart extends StatelessWidget {
                       final speciesList = speciesProvider.getSpeciesForInventory(inventory.id);
                       final chartDataMap = prepareSpeciesAccumulationData(inventory, speciesList);
                       final data = chartDataMap['data'] as List<SpeciesAccumulationData>;
+                      final pauses = (chartDataMap['pauses'] as List<ChartPauseRange>?) ?? const [];
 
                       if (data.isEmpty) {
                         return Center(
@@ -63,15 +64,30 @@ class MiniSpeciesAccumulationChart extends StatelessWidget {
 
                       final maxX = spots.last.x;
                       final maxY = spots.map((s) => s.y).reduce((a, b) => a > b ? a : b);
+                      final pauseShadeColor = (Theme.of(context).brightness == Brightness.light
+                              ? Colors.amber
+                              : Colors.amberAccent)
+                          .withAlpha(70);
 
                       return IgnorePointer(
                         child: ClipRect(
                           child: LineChart(
                             LineChartData(
                               minX: 0,
-                              maxX: maxX,
+                              maxX: maxX == 0 ? 1 : maxX,
                               minY: 0,
                               maxY: maxY == 0 ? 1 : maxY,
+                              rangeAnnotations: RangeAnnotations(
+                                verticalRangeAnnotations: pauses
+                                    .map(
+                                      (pause) => VerticalRangeAnnotation(
+                                        x1: pause.startSeconds,
+                                        x2: pause.endSeconds,
+                                        color: pauseShadeColor,
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
                               titlesData: const FlTitlesData(show: false),
                               gridData: const FlGridData(show: false),
                               borderData: FlBorderData(

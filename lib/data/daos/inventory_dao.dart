@@ -79,6 +79,15 @@ class InventoryDao {
     try {
       return await db.transaction((txn) async {
         inventory.isFinished = true;
+        inventory.isPaused = false;
+        inventory.pauseStartTime = null;
+        if (inventory.pausesList.isNotEmpty) {
+          final fallbackEnd = inventory.endTime ?? DateTime.now();
+          for (final pause in inventory.pausesList) {
+            pause.endTime ??= fallbackEnd;
+          }
+          inventory.syncPauseSummary(now: fallbackEnd);
+        }
         final String currentInventoryId = inventory.id;
         final inventoryMap = inventory.toMap();
 
@@ -112,6 +121,11 @@ class InventoryDao {
           );
           await txn.delete(
             'weather',
+            where: 'inventoryId = ?',
+            whereArgs: [currentInventoryId],
+          );
+          await txn.delete(
+            'inventory_pauses',
             where: 'inventoryId = ?',
             whereArgs: [currentInventoryId],
           );
@@ -184,6 +198,20 @@ class InventoryDao {
           weather.id = weatherId; // Update object with new DB-generated ID
           if (weatherId == null || weatherId <= 0) {
             throw Exception('Failed to insert weather: ${weather.toString()}');
+          }
+        }
+
+        for (final pause in inventory.pausesList) {
+          pause.id = null;
+          pause.inventoryId = currentInventoryId;
+          final int? pauseId = await txn.insert(
+            'inventory_pauses',
+            pause.toMap(currentInventoryId),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          pause.id = pauseId;
+          if (pauseId == null || pauseId <= 0) {
+            throw Exception('Failed to insert inventory pause: ${pause.toString()}');
           }
         }
 
@@ -276,6 +304,76 @@ class InventoryDao {
     );
   }
 
+  /// Returns all [InventoryPause] records for [inventoryId], ordered chronologically.
+  Future<List<InventoryPause>> getPausesByInventory(String inventoryId) async {
+    final db = await _dbHelper.database;
+    final maps = await db?.query(
+      'inventory_pauses',
+      where: 'inventoryId = ?',
+      whereArgs: [inventoryId],
+      orderBy: 'startTime ASC, id ASC',
+    ) ?? [];
+    return maps.map((map) => InventoryPause.fromMap(map)).toList();
+  }
+
+  /// Inserts a new [InventoryPause] record and updates its [InventoryPause.id].
+  Future<int?> insertInventoryPause(InventoryPause pause) async {
+    final db = await _dbHelper.database;
+    final insertedId = await db?.insert(
+      'inventory_pauses',
+      pause.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    pause.id = insertedId;
+    return insertedId;
+  }
+
+  /// Updates an existing [InventoryPause] row by its primary key.
+  Future<void> updateInventoryPause(InventoryPause pause) async {
+    if (pause.id == null) return;
+    final db = await _dbHelper.database;
+    await db?.update(
+      'inventory_pauses',
+      pause.toMap(),
+      where: 'id = ?',
+      whereArgs: [pause.id],
+    );
+  }
+
+  /// Closes any open pause rows (`endTime IS NULL`) for [inventoryId] using [endTime].
+  Future<void> closeOpenPausesForInventory(String inventoryId, DateTime endTime) async {
+    final db = await _dbHelper.database;
+    await db?.update(
+      'inventory_pauses',
+      {'endTime': endTime.toIso8601String()},
+      where: 'inventoryId = ? AND endTime IS NULL',
+      whereArgs: [inventoryId],
+    );
+  }
+
+  /// Replaces all stored pause rows for [inventoryId] in a single transaction.
+  Future<void> replaceInventoryPauses(String inventoryId, List<InventoryPause> pauses) async {
+    final db = await _dbHelper.database;
+    if (db == null) return;
+    await db.transaction((txn) async {
+      await txn.delete(
+        'inventory_pauses',
+        where: 'inventoryId = ?',
+        whereArgs: [inventoryId],
+      );
+      for (final pause in pauses) {
+        pause.id = null;
+        pause.inventoryId = inventoryId;
+        final insertedId = await txn.insert(
+          'inventory_pauses',
+          pause.toMap(inventoryId),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        pause.id = insertedId;
+      }
+    });
+  }
+
   /// Renames an inventory's primary key from [oldId] to [newId], also updating
   /// the `inventoryId` foreign key in the `species`, `vegetation`, and `weather`
   /// tables inside a single transaction.
@@ -333,6 +431,13 @@ class InventoryDao {
           where: 'inventoryId = ?',
           whereArgs: [oldId],
         );
+
+        await txn.update(
+          'inventory_pauses',
+          {'inventoryId': newId},
+          where: 'inventoryId = ?',
+          whereArgs: [oldId],
+        );
       });
       await db.execute('PRAGMA foreign_keys = ON;');
 
@@ -381,8 +486,15 @@ class InventoryDao {
         List<Species> speciesList = await _speciesDao.getSpeciesByInventory(map['id'], false);
         List<Vegetation> vegetationList = await _vegetationDao.getVegetationByInventory(map['id']);
         List<Weather> weatherList = await _weatherDao.getWeatherByInventory(map['id']);
+        List<InventoryPause> pausesList = await getPausesByInventory(map['id']);
 
-        Inventory inventory = Inventory.fromMap(map, speciesList, vegetationList, weatherList);
+        Inventory inventory = Inventory.fromMap(
+          map,
+          speciesList,
+          vegetationList,
+          weatherList,
+          pausesList: pausesList,
+        );
 
         return inventory;
       }).toList());
@@ -399,7 +511,7 @@ class InventoryDao {
   }
 
   /// Returns the [Inventory] identified by [id], populated with its associated
-  /// [Species], [Vegetation], and [Weather] lists.
+  /// [Species], [Vegetation], [Weather], and [InventoryPause] lists.
   ///
   /// Throws an [Exception] if no inventory with the given ID is found.
   Future<Inventory> getInventoryById(String id) async {
@@ -414,7 +526,14 @@ class InventoryDao {
       List<Species> speciesList = await _speciesDao.getSpeciesByInventory(map['id'], false);
       List<Vegetation> vegetationList = await _vegetationDao.getVegetationByInventory(map['id']);
       List<Weather> weatherList = await _weatherDao.getWeatherByInventory(map['id']);
-      return Inventory.fromMap(map, speciesList, vegetationList, weatherList);
+      List<InventoryPause> pausesList = await getPausesByInventory(map['id']);
+      return Inventory.fromMap(
+        map,
+        speciesList,
+        vegetationList,
+        weatherList,
+        pausesList: pausesList,
+      );
     } else {
       throw Exception('Inventory not found with ID $id');
     }
@@ -503,6 +622,16 @@ class InventoryDao {
         GROUP BY i.id
       ''') ?? [];
 
+      final List<Map<String, dynamic>> pauseMaps = await db?.query(
+        'inventory_pauses',
+        orderBy: 'startTime ASC, id ASC',
+      ) ?? [];
+      final pausesByInventoryId = <String, List<InventoryPause>>{};
+      for (final pauseMap in pauseMaps) {
+        final pause = InventoryPause.fromMap(pauseMap);
+        pausesByInventoryId.putIfAbsent(pause.inventoryId, () => []).add(pause);
+      }
+
       List<Inventory> inventories = maps.map((map) {
         final speciesCount = (map['speciesCount'] as num?)?.toInt() ?? 0;
         final speciesWithinCount = (map['speciesWithinCount'] as num?)?.toInt() ?? 0;
@@ -513,12 +642,14 @@ class InventoryDao {
             (map['individualsWithinCount'] as num?)?.toInt() ?? 0;
         final individualsOutOfInventoryCount =
             (map['individualsOutOfInventoryCount'] as num?)?.toInt() ?? 0;
-        // Cria inventário sem especies/vegetação/clima
+        final pausesList = pausesByInventoryId[map['id'] as String] ?? const <InventoryPause>[];
+        // Cria inventário sem especies/vegetação/clima, mas com pausas para gráficos e cálculos
         return Inventory.fromMap(
           map,
           [],
           [],
           [],
+          pausesList: pausesList,
           speciesCount: speciesCount,
           speciesWithinCount: speciesWithinCount,
           speciesOutOfInventoryCount: speciesOutOfInventoryCount,
@@ -579,7 +710,8 @@ class InventoryDao {
       for (var map in maps) {
         // Para a lista de filtro, pode carregar só a espécie filtrada
         List<Species> filteredSpecies = await _speciesDao.getSpeciesByInventory(map['id'], false);
-        inventories.add(Inventory.fromMap(map, filteredSpecies, [], []));
+        List<InventoryPause> pausesList = await getPausesByInventory(map['id']);
+        inventories.add(Inventory.fromMap(map, filteredSpecies, [], [], pausesList: pausesList));
       }
 
       debugPrint('[DAO] Loaded ${inventories.length} inventories with species: $speciesName');
@@ -590,21 +722,27 @@ class InventoryDao {
     }
   }
 
-  /// Returns the total number of sampling hours across all finished inventories,
-  /// calculated directly in SQL.
+  /// Returns the total number of net sampling hours (excluding paused time)
+  /// across all finished inventories, calculated directly in SQL.
   Future<double> getTotalSamplingHours_SQL() async {
     final db = await _dbHelper.database;
     try {
-      // Cálculo direto no DB, bem mais rápido
+      // Cálculo direto no DB, descontando pausas acumuladas
       final result = await db?.rawQuery('''
         SELECT 
-          SUM((julianday(endTime) - julianday(startTime)) * 24) as totalHours
+          SUM(
+            MAX(
+              0.0,
+              ((julianday(endTime) - julianday(startTime)) * 24.0) -
+              (COALESCE(totalPausedTimeInSeconds, 0.0) / 3600.0)
+            )
+          ) as totalHours
         FROM inventories
         WHERE isFinished = 1 AND endTime IS NOT NULL AND startTime IS NOT NULL
       ''');
 
       if (result != null && result.isNotEmpty) {
-        final hours = result.first['totalHours'] as double? ?? 0.0;
+        final hours = (result.first['totalHours'] as num?)?.toDouble() ?? 0.0;
         debugPrint('[DAO] Total sampling hours (SQL): $hours');
         return hours;
       }
@@ -639,20 +777,26 @@ class InventoryDao {
     }
   }
 
-  /// Returns the average sampling duration in hours across all finished
-  /// inventories, calculated directly in SQL.
+  /// Returns the average net sampling duration in hours (excluding paused time)
+  /// across all finished inventories, calculated directly in SQL.
   Future<double> getAverageSamplingHours_SQL() async {
     final db = await _dbHelper.database;
     try {
       final result = await db?.rawQuery('''
         SELECT 
-          AVG((julianday(endTime) - julianday(startTime)) * 24) as avgHours
+          AVG(
+            MAX(
+              0.0,
+              ((julianday(endTime) - julianday(startTime)) * 24.0) -
+              (COALESCE(totalPausedTimeInSeconds, 0.0) / 3600.0)
+            )
+          ) as avgHours
         FROM inventories
         WHERE isFinished = 1 AND endTime IS NOT NULL AND startTime IS NOT NULL
       ''');
 
       if (result != null && result.isNotEmpty) {
-        final hours = result.first['avgHours'] as double? ?? 0.0;
+        final hours = (result.first['avgHours'] as num?)?.toDouble() ?? 0.0;
         debugPrint('[DAO] Average sampling hours (SQL): $hours');
         return hours;
       }

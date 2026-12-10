@@ -168,6 +168,7 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
 
     // Insert the new species in the database
     await speciesProvider.addSpecies(context, widget.inventory.id, newSpecies);
+    widget.inventory.speciesList = speciesProvider.getSpeciesForInventory(widget.inventory.id);
 
     if (!widget.inventory.isFinished) {
       // Species added in an active inventory are always propagated to other active inventories.
@@ -381,22 +382,26 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
   }
 
   // Restart the inventory timer
-  void _restartInventoryTimer(
+  Future<void> _restartInventoryTimer(
     InventoryProvider inventoryProvider,
     Inventory inventory,
     InventoryDao inventoryDao,
   ) async {
+    // If paused, properly close the open pause interval before restarting
+    if (inventory.isPaused && mounted) {
+      await inventoryProvider.resumeInventoryTimer(context, inventory, inventoryDao);
+    }
     // Update the elapsed time to 0 and save it in the database
     inventory.updateElapsedTime(0);
     await inventoryProvider.updateInventoryElapsedTime(inventory.id, inventory.elapsedTime);
-    // Update the paused state to false
-    inventory.isPaused = false;
     // Update the isFinished state to false and save it in the database
     inventory.updateIsFinished(false);
-    inventoryProvider.updateInventory(inventory);
+    await inventoryProvider.updateInventory(inventory);
 
     // Start the timer if it is not already running
-    inventory.startTimer(context, inventoryDao);
+    if (mounted) {
+      inventory.startTimer(context, inventoryDao);
+    }
   }
 
   // Reload the species list for the current inventory

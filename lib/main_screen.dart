@@ -285,9 +285,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     debugPrint('[RESUME_LOGIC] Step 2: Starting loop through ${inventoryProvider.activeInventories.length} active inventories to recalculate state.');
     for (var inventory in inventoryProvider.activeInventories) {
       debugPrint('[RESUME_LOGIC]  -> Processing inventory: ${inventory.id}');
-      // Ignore if the inventory is paused or finished
-      if (inventory.isPaused || inventory.isFinished) {
-        debugPrint('[RESUME_LOGIC]  -> SKIPPED ${inventory.id}: isPaused=${inventory.isPaused}, isFinished=${inventory.isFinished}');
+      if (inventory.isFinished) {
+        debugPrint('[RESUME_LOGIC]  -> SKIPPED ${inventory.id}: isFinished=true');
         continue;
       }
 
@@ -296,100 +295,44 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         continue;
       }
 
-      final netActiveTimeInSeconds = DateTime.now().difference(inventory.startTime!).inSeconds.toDouble()
-          - inventory.totalPausedTimeInSeconds;
+      final DateTime? lastSpeciesTime =
+          (inventory.type == InventoryType.invIntervalQualitative ||
+                  inventory.type == InventoryType.invTimedQualitative)
+              ? await speciesDao.getLastSpeciesTimeByInventory(inventory.id)
+              : null;
 
-      // Logic for inventories with intervals (invIntervalQualitative)
-      if (inventory.type == InventoryType.invIntervalQualitative) {
-        // Ensures that the duration and start time of inventory exist to calculate
-        if (inventory.duration > 0 && inventory.startTime != null) {
-          // 1. Calculate the total elapsed time since the start of the inventory.
-          final intervalDurationInSeconds = (inventory.duration * 60).toDouble();
+      final now = DateTime.now();
+      final snapshot = inventory.recalculateTimingState(
+        now: now,
+        lastSpeciesTime: lastSpeciesTime,
+      );
 
-          // 2. Determine in which interval the inventory should be now.
-          final preciseCurrentInterval = (netActiveTimeInSeconds / intervalDurationInSeconds).floor() + 1;
+      debugPrint(
+        '[RESUME_LOGIC]  -> Recalculated state for ${inventory.id}: '
+        'isPaused=${inventory.isPaused}, elapsedTime=${inventory.elapsedTime.toStringAsFixed(2)}, '
+        'totalNetActive=${snapshot.totalNetActiveSeconds.toStringAsFixed(2)}, '
+        'totalPaused=${snapshot.totalPausedSeconds.toStringAsFixed(2)}, '
+        'currentInterval=${inventory.currentInterval}, '
+        'intervalsWithoutNewSpecies=${inventory.intervalsWithoutNewSpecies}',
+      );
 
-          // 3. Calculate the elapsed time of the CURRENT interval.
-          final timeOfCompletedIntervals = (preciseCurrentInterval - 1) * intervalDurationInSeconds;
-          final elapsedTimeOfCurrentInterval = netActiveTimeInSeconds - timeOfCompletedIntervals;
+      // Keep frozen paused inventories synced in memory/UI without restarting their timer.
+      if (inventory.isPaused) {
+        debugPrint('[RESUME_LOGIC]  -> PAUSED ${inventory.id}: frozen state synced, timer not started.');
+        continue;
+      }
 
-          // 4. Find the date/time of last added species in the inventory.
-          int recalculatedSpeciesCount = 0;
-          int preciseIntervalsWithoutNewSpecies = 0;
+      await inventoryDao.updateInventory(inventory);
 
-          final lastSpeciesTime = await speciesDao.getLastSpeciesTimeByInventory(inventory.id);
+      if (snapshot.shouldAutoFinish) {
+        debugPrint('[RESUME_LOGIC] !!! FINISH CONDITION MET for ${inventory.id} during resume.');
+        await inventory.stopTimer(mounted ? context : null, inventoryDao);
+        await inventory.showNotification(flutterLocalNotificationsPlugin);
+        debugPrint('[RESUME_LOGIC]  -> Inventory ${inventory.id} finished automatically during resume.');
+        continue;
+      }
 
-          if (lastSpeciesTime != null) {
-            // Calcula o tempo líquido ATÉ a última espécie
-            // (Esta aproximação é geralmente suficiente)
-            final grossSecondsToLastSpecies = lastSpeciesTime.difference(inventory.startTime!).inSeconds;
-            final netSecondsToLastSpecies = grossSecondsToLastSpecies - inventory.totalPausedTimeInSeconds;
-
-            // Calcula em qual intervalo a última espécie foi registrada
-            final intervalOfLastSpecies = (netSecondsToLastSpecies / intervalDurationInSeconds).floor() + 1;
-
-            if (intervalOfLastSpecies == preciseCurrentInterval) {
-              // Se a última espécie foi neste intervalo, sabemos que o contador de espécies é >= 1.
-              // Não precisamos saber o número exato, apenas que não é zero.
-              recalculatedSpeciesCount = 1;
-              // Como uma espécie foi adicionada no intervalo atual, o contador de intervalos
-              // sem espécies novas é, por definição, 0.
-              preciseIntervalsWithoutNewSpecies = 0;
-            } else {
-              // A última espécie foi em um intervalo anterior.
-              // O contador para o intervalo ATUAL é 0.
-              recalculatedSpeciesCount = 0;
-              // A sua fórmula brilhante para calcular os intervalos completos que se passaram.
-              preciseIntervalsWithoutNewSpecies = preciseCurrentInterval - intervalOfLastSpecies - 1;
-            }
-          } else {
-            // No species have been added yet.
-            recalculatedSpeciesCount = 0;
-            // All finished intervals up to now have had no species.
-            preciseIntervalsWithoutNewSpecies = preciseCurrentInterval - 1;
-          }
-
-          // Garante que o contador nunca seja negativo
-          preciseIntervalsWithoutNewSpecies = preciseIntervalsWithoutNewSpecies < 0 ? 0 : preciseIntervalsWithoutNewSpecies;
-
-          // 8. Update the complete state of inventory with recalculated values.
-          inventory.updateCurrentInterval(preciseCurrentInterval);
-          inventory.updateElapsedTime(elapsedTimeOfCurrentInterval);
-          inventory.updateIntervalsWithoutNewSpecies(preciseIntervalsWithoutNewSpecies);
-          inventory.currentIntervalSpeciesCount = recalculatedSpeciesCount;
-          debugPrint('[RESUME_LOGIC]  -> Recalculated state for ${inventory.id}: elapsedTime=${inventory.elapsedTime.toStringAsFixed(2)}, currentInterval=${inventory.currentInterval}, intervalsWithoutNewSpecies=${inventory.intervalsWithoutNewSpecies}');
-
-          // Checks if the finishing condition was reached while the app was in background
-          if (inventory.intervalsWithoutNewSpecies >= 3) {
-            debugPrint('[RESUME_LOGIC] !!! FINISH CONDITION MET for ${inventory.id} during resume. intervalsWithoutNewSpecies is ${inventory.intervalsWithoutNewSpecies}.');
-            await inventory.stopTimer(context, inventoryDao);
-            await inventory.showNotification(flutterLocalNotificationsPlugin);
-
-            debugPrint('[RESUME_LOGIC]  -> Inventory ${inventory.id} finished by completion service.');
-            continue;
-          }
-        }
-
-        // Restart the Stream.periodic for the UI
-        inventoryProvider.startInventoryTimer(context, inventory, inventoryDao);
-
-        // Logic for other inventories with duration (timer)
-      } else if (inventory.duration > 0) {
-
-        // Update the notifier of total elapsed time
-        inventory.updateElapsedTime(netActiveTimeInSeconds);
-        debugPrint('[RESUME_LOGIC]  -> Recalculated state for ${inventory.id}: elapsedTime=${inventory.elapsedTime.toStringAsFixed(2)}, currentInterval=${inventory.currentInterval}, intervalsWithoutNewSpecies=${inventory.intervalsWithoutNewSpecies}');
-
-        // Checks if the finishing condition was reached while the app was in background
-        if (inventory.elapsedTime >= (inventory.duration * 60)) {
-          debugPrint('[RESUME_LOGIC] !!! FINISH CONDITION MET for ${inventory.id} during resume. elapsedTime is ${inventory.elapsedTime / 60} minutes.');
-          await inventory.stopTimer(context, inventoryDao);
-          await inventory.showNotification(flutterLocalNotificationsPlugin);
-
-          debugPrint('[RESUME_LOGIC]  -> Inventory ${inventory.id} finished by completion service.');
-          continue;
-        }
-
+      if (inventory.duration > 0 && mounted) {
         // Restart the Stream.periodic for the UI
         inventoryProvider.startInventoryTimer(context, inventory, inventoryDao);
       }

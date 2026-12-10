@@ -195,5 +195,64 @@ void main() {
       expect(data.last.speciesCount, equals(2));
       expect(data.last.interval, equals(900));
     });
+
+    test('extracts normalized pause ranges for shaded chart regions', () {
+      final inventory = Inventory(
+        id: 'inv-paused-chart',
+        type: InventoryType.invPointCount,
+        startTime: startTime,
+        duration: 15,
+        isFinished: true,
+        endTime: startTime.add(const Duration(minutes: 25)),
+        pausesList: [
+          InventoryPause(
+            inventoryId: 'inv-paused-chart',
+            startTime: startTime.add(const Duration(minutes: 5)),
+            endTime: startTime.add(const Duration(minutes: 10)),
+          ),
+          InventoryPause(
+            inventoryId: 'inv-paused-chart',
+            startTime: startTime.add(const Duration(minutes: 15)),
+            endTime: startTime.add(const Duration(minutes: 20)),
+          ),
+        ],
+      );
+
+      final result = prepareSpeciesAccumulationData(inventory, const []);
+      final pauses = result['pauses'] as List<ChartPauseRange>;
+
+      expect(pauses, hasLength(2));
+      expect(pauses[0].startSeconds, closeTo(300.0, 0.01));
+      expect(pauses[0].endSeconds, closeTo(600.0, 0.01));
+      expect(pauses[1].startSeconds, closeTo(900.0, 0.01));
+      expect(pauses[1].endSeconds, closeTo(1200.0, 0.01));
+    });
+
+    test('includes open pause up to evaluation now for active paused inventory', () {
+      final now = startTime.add(const Duration(minutes: 12));
+      final inventory = Inventory(
+        id: 'inv-open-pause-chart',
+        type: InventoryType.invPointCount,
+        startTime: startTime,
+        duration: 15,
+        isFinished: false,
+        isPaused: true,
+        pauseStartTime: startTime.add(const Duration(minutes: 4)),
+        pausesList: [
+          InventoryPause(
+            inventoryId: 'inv-open-pause-chart',
+            startTime: startTime.add(const Duration(minutes: 4)),
+            endTime: null,
+          ),
+        ],
+      );
+
+      final result = prepareSpeciesAccumulationData(inventory, const [], now: now);
+      final pauses = result['pauses'] as List<ChartPauseRange>;
+
+      expect(pauses, hasLength(1));
+      expect(pauses.first.startSeconds, closeTo(240.0, 0.01));
+      expect(pauses.first.endSeconds, closeTo(720.0, 0.01));
+    });
   });
 }

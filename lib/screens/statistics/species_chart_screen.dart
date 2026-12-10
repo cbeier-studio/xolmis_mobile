@@ -20,6 +20,7 @@ class SpeciesChartScreen extends StatefulWidget {
 /// Prepares curve data and renders the species accumulation chart.
 class _SpeciesChartScreenState extends State<SpeciesChartScreen> {
   late List<SpeciesAccumulationData> speciesAccumulationData;
+  List<ChartPauseRange> pauseRanges = [];
   List<FlSpot> trendLineSpots = [];
   late double minX;
   late double maxX;
@@ -44,6 +45,7 @@ class _SpeciesChartScreenState extends State<SpeciesChartScreen> {
       speciesAccumulationData = chartData['data'];
       intervalSize = chartData['intervalSize'];
       inventoryDurationSeconds = chartData['duration'];
+      pauseRanges = (chartData['pauses'] as List<ChartPauseRange>?) ?? [];
       _calculateChartBounds();
     });
   }
@@ -79,7 +81,11 @@ class _SpeciesChartScreenState extends State<SpeciesChartScreen> {
               speciesAccumulationData = chartData['data'];
               intervalSize = chartData['intervalSize'];
               inventoryDurationSeconds = chartData['duration'];
+              pauseRanges = (chartData['pauses'] as List<ChartPauseRange>?) ?? [];
               _calculateChartBounds();
+
+              final isLight = Theme.of(context).brightness == Brightness.light;
+              final pauseShadeColor = (isLight ? Colors.amber : Colors.amberAccent).withAlpha(55);
 
               return Hero(
                 tag: 'species_chart_${widget.inventory.id}',
@@ -108,12 +114,52 @@ class _SpeciesChartScreenState extends State<SpeciesChartScreen> {
                               Text(S.of(context).noDataAvailable)
                             ],
                           ))
-                          : LineChart(
-                              LineChartData(
-                                minX: minX,
-                                maxX: maxX == 0 ? 1 : maxX,
-                                // minY: 0,
-                                maxY: maxY == 0 ? 5 : maxY,
+                          : Column(
+                              children: [
+                                if (canShowTitles && pauseRanges.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 12.0),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        Container(
+                                          width: 14,
+                                          height: 14,
+                                          decoration: BoxDecoration(
+                                            color: pauseShadeColor,
+                                            border: Border.all(
+                                              color: isLight ? Colors.amber.shade700 : Colors.amberAccent,
+                                              width: 1,
+                                            ),
+                                            borderRadius: BorderRadius.circular(3),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          S.of(context).pause,
+                                          style: Theme.of(context).textTheme.bodySmall,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                Expanded(
+                                  child: LineChart(
+                                    LineChartData(
+                                      minX: minX,
+                                      maxX: maxX == 0 ? 1 : maxX,
+                                      // minY: 0,
+                                      maxY: maxY == 0 ? 5 : maxY,
+                                      rangeAnnotations: RangeAnnotations(
+                                        verticalRangeAnnotations: pauseRanges
+                                            .map(
+                                              (pause) => VerticalRangeAnnotation(
+                                                x1: pause.startSeconds,
+                                                x2: pause.endSeconds,
+                                                color: pauseShadeColor,
+                                              ),
+                                            )
+                                            .toList(),
+                                      ),
                                 extraLinesData: ExtraLinesData(
                                   verticalLines: maxX > inventoryDurationSeconds
                                       ? [
@@ -255,6 +301,9 @@ class _SpeciesChartScreenState extends State<SpeciesChartScreen> {
                                   ),
                                 ),
                               ),
+                                ),
+                                ),
+                              ],
                             );
 
                   },

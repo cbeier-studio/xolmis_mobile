@@ -277,6 +277,7 @@ class _EditInventoryScreenState extends State<EditInventoryScreen> {
       List<Species> speciesToPersist = widget.inventory.speciesList;
       List<Vegetation> vegetationToPersist = widget.inventory.vegetationList;
       List<Weather> weatherToPersist = widget.inventory.weatherList;
+      List<InventoryPause> pausesToPersist = widget.inventory.pausesList;
       if (_hasStartTimeChanged &&
           widget.inventory.startTime != null &&
           _startTime != null) {
@@ -285,6 +286,7 @@ class _EditInventoryScreenState extends State<EditInventoryScreen> {
         speciesToPersist = sourceRecords.species;
         vegetationToPersist = sourceRecords.vegetation;
         weatherToPersist = sourceRecords.weather;
+        pausesToPersist = sourceRecords.pauses;
 
         if (_hasAssociatedSampleTimes(sourceRecords)) {
           final shouldShiftSpeciesTimes = await _askToShiftSpeciesTimes();
@@ -308,6 +310,11 @@ class _EditInventoryScreenState extends State<EditInventoryScreen> {
               widget.inventory.startTime!,
               _startTime!,
             );
+            pausesToPersist = _shiftPauseTimes(
+              sourceRecords.pauses,
+              widget.inventory.startTime!,
+              _startTime!,
+            );
             _applyShiftToInventoryEndTime(
               originalStart: widget.inventory.startTime!,
               newStart: _startTime!,
@@ -316,6 +323,7 @@ class _EditInventoryScreenState extends State<EditInventoryScreen> {
               species: speciesToPersist,
               vegetation: vegetationToPersist,
               weather: weatherToPersist,
+              pauses: pausesToPersist,
             );
           }
         }
@@ -361,11 +369,14 @@ class _EditInventoryScreenState extends State<EditInventoryScreen> {
         individualsOutOfInventoryCount: widget.inventory.individualsOutOfInventoryCount,
         vegetationList: vegetationToPersist,
         weatherList: weatherToPersist,
+        pausesList: pausesToPersist,
         currentInterval: widget.inventory.currentInterval,
         intervalsWithoutNewSpecies: widget.inventory.intervalsWithoutNewSpecies,
         currentIntervalSpeciesCount: widget.inventory.currentIntervalSpeciesCount,
         totalPausedTimeInSeconds: widget.inventory.totalPausedTimeInSeconds,
-        pauseStartTime: widget.inventory.pauseStartTime,
+        pauseStartTime: pausesToPersist.any((p) => p.isOpen)
+            ? pausesToPersist.lastWhere((p) => p.isOpen).startTime
+            : widget.inventory.pauseStartTime,
       );
 
       await _saveRecentLocality(_localityNameController.text);
@@ -410,20 +421,23 @@ class _EditInventoryScreenState extends State<EditInventoryScreen> {
     var species = inventoryProvider.speciesProvider.getSpeciesForInventory(widget.inventory.id);
     var vegetation = inventoryProvider.vegetationProvider.getVegetationForInventory(widget.inventory.id);
     var weather = inventoryProvider.weatherProvider.getWeatherForInventory(widget.inventory.id);
+    var pauses = widget.inventory.pausesList;
 
     // Fallback to a fully hydrated inventory when providers have no cached data yet.
-    if (species.isEmpty && vegetation.isEmpty && weather.isEmpty) {
+    if (species.isEmpty && vegetation.isEmpty && weather.isEmpty && pauses.isEmpty) {
       await inventoryProvider.loadInventoryDetails(widget.inventory.id);
       final detailedInventory = inventoryProvider.getInventoryById(widget.inventory.id);
       species = detailedInventory?.speciesList ?? const [];
       vegetation = detailedInventory?.vegetationList ?? const [];
       weather = detailedInventory?.weatherList ?? const [];
+      pauses = detailedInventory?.pausesList ?? const [];
     }
 
     return _AssociatedInventoryRecords(
       species: species,
       vegetation: vegetation,
       weather: weather,
+      pauses: pauses,
     );
   }
 
@@ -435,7 +449,8 @@ class _EditInventoryScreenState extends State<EditInventoryScreen> {
     );
     final hasVegetationTime = records.vegetation.any((vegetation) => vegetation.sampleTime != null);
     final hasWeatherTime = records.weather.any((weather) => weather.sampleTime != null);
-    return hasSpeciesTime || hasPoiTime || hasVegetationTime || hasWeatherTime;
+    final hasPauses = records.pauses.isNotEmpty;
+    return hasSpeciesTime || hasPoiTime || hasVegetationTime || hasWeatherTime || hasPauses;
   }
 
   /// Shifts species sample times preserving each record's offset from original start time.
@@ -516,6 +531,25 @@ class _EditInventoryScreenState extends State<EditInventoryScreen> {
     }).toList();
   }
 
+  /// Shifts pause start/end timestamps preserving each pause's offset from start time.
+  List<InventoryPause> _shiftPauseTimes(
+    List<InventoryPause> pausesList,
+    DateTime originalStart,
+    DateTime newStart,
+  ) {
+    return pausesList.map((pause) {
+      final shiftedStart = _shiftSampleTime(pause.startTime, originalStart, newStart);
+      final shiftedEnd = pause.endTime == null
+          ? null
+          : _shiftSampleTime(pause.endTime!, originalStart, newStart);
+      return pause.copyWith(
+        startTime: shiftedStart,
+        endTime: shiftedEnd,
+        clearEndTime: pause.endTime == null,
+      );
+    }).toList();
+  }
+
   /// Shifts one sample timestamp preserving its relative offset from start time.
   DateTime _shiftSampleTime(
     DateTime sampleTime,
@@ -531,6 +565,7 @@ class _EditInventoryScreenState extends State<EditInventoryScreen> {
     required List<Species> species,
     required List<Vegetation> vegetation,
     required List<Weather> weather,
+    required List<InventoryPause> pauses,
   }) async {
     final speciesProvider = inventoryProvider.speciesProvider;
     final vegetationProvider = inventoryProvider.vegetationProvider;
@@ -561,6 +596,10 @@ class _EditInventoryScreenState extends State<EditInventoryScreen> {
         continue;
       }
       await weatherProvider.updateWeather(item);
+    }
+
+    if (pauses.isNotEmpty) {
+      await inventoryProvider.replaceInventoryPauses(widget.inventory.id, pauses);
     }
   }
 
@@ -1179,10 +1218,12 @@ class _AssociatedInventoryRecords {
   final List<Species> species;
   final List<Vegetation> vegetation;
   final List<Weather> weather;
+  final List<InventoryPause> pauses;
 
   const _AssociatedInventoryRecords({
     required this.species,
     required this.vegetation,
     required this.weather,
+    required this.pauses,
   });
 }

@@ -27,6 +27,7 @@ import '../providers/nest_provider.dart';
 import '../core/core_consts.dart';
 import '../generated/l10n.dart';
 import '../widgets/export_options_bottom_sheet.dart';
+import 'inventory_timing_calculator.dart';
 import 'statistics_logic.dart';
 export '../widgets/export_options_bottom_sheet.dart';
 
@@ -487,7 +488,10 @@ List<dynamic> _buildInventoryPrefix(Inventory inventory, NumberFormat numberForm
     inventory.observer ?? '',
     inventory.totalObservers == 0 ? '' : inventory.totalObservers,
     inventory.currentInterval == 0 ? '' : inventory.currentInterval,
-    inventory.totalPausedTimeInSeconds == 0 ? '' : inventory.totalPausedTimeInSeconds,
+    (() {
+      final totalPaused = InventoryTimingCalculator.totalPausedSeconds(inventory);
+      return totalPaused == 0 ? '' : totalPaused;
+    })(),
     inventory.notes ?? '',
     inventory.isDiscarded ? 'Yes' : 'No',
   ];
@@ -713,7 +717,10 @@ Future<List<List<dynamic>>> buildInventoriesSummaryRows(List<Inventory> inventor
       inventory.totalObservers == 0 ? '' : inventory.totalObservers,
       inventory.observer ?? '',
       inventory.currentInterval == 0 ? '' : inventory.currentInterval,
-      inventory.totalPausedTimeInSeconds == 0 ? '' : inventory.totalPausedTimeInSeconds,
+      (() {
+        final totalPaused = InventoryTimingCalculator.totalPausedSeconds(inventory);
+        return totalPaused == 0 ? '' : totalPaused;
+      })(),
       inventory.notes ?? '',
       inventory.isDiscarded ? 'Yes' : 'No',
     ]);

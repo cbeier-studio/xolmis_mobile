@@ -1,5 +1,6 @@
 import '../core/core_consts.dart';
 import '../data/models/inventory.dart';
+import 'inventory_timing_calculator.dart';
 
 /// Immutable point used by the accumulation curve.
 class SpeciesAccumulationData {
@@ -9,22 +10,45 @@ class SpeciesAccumulationData {
   SpeciesAccumulationData(this.interval, this.speciesCount);
 }
 
+/// Immutable shaded pause range on the accumulation chart X axis (in seconds from inventory start).
+class ChartPauseRange {
+  final double startSeconds;
+  final double endSeconds;
+
+  const ChartPauseRange({
+    required this.startSeconds,
+    required this.endSeconds,
+  });
+}
+
 /// Prepares species richness data aggregated by intervals for charts.
 ///
-/// Returns a list of [SpeciesAccumulationData] points where the interval
-/// values are in seconds. The [intervalSize] output parameter indicates the
-/// calculated step size (10s, 60s, or 600s) based on the total duration.
-/// The [inventoryDurationSeconds] output parameter indicates the wall-clock
-/// duration of the inventory.
-Map<String, dynamic> prepareSpeciesAccumulationData(Inventory inventory, List<Species> speciesList) {
+/// Returns a map containing:
+/// - `'data'`: `List<SpeciesAccumulationData>` where `interval` is in seconds.
+/// - `'intervalSize'`: calculated step size (`10`, `60`, or `600` seconds).
+/// - `'duration'`: wall-clock duration of the inventory in seconds.
+/// - `'pauses'`: `List<ChartPauseRange>` normalized pause spans in seconds relative to `startTime`.
+Map<String, dynamic> prepareSpeciesAccumulationData(
+  Inventory inventory,
+  List<Species> speciesList, {
+  DateTime? now,
+}) {
   final speciesAccumulationData = <SpeciesAccumulationData>[];
   final speciesByInterval = <int, Set<String>>{};
 
   // Work entirely in seconds for uniform precision across all interval sizes.
   final startTime = inventory.startTime;
-  if (startTime == null) return {'data': [], 'intervalSize': 60, 'duration': 0.0};
+  if (startTime == null) {
+    return {
+      'data': <SpeciesAccumulationData>[],
+      'intervalSize': 60,
+      'duration': 0.0,
+      'pauses': <ChartPauseRange>[],
+    };
+  }
 
-  final endTime = inventory.isFinished ? (inventory.endTime ?? DateTime.now()) : DateTime.now();
+  final evaluationNow = now ?? DateTime.now();
+  final endTime = inventory.isFinished ? (inventory.endTime ?? evaluationNow) : evaluationNow;
   final wallClockDuration = endTime.difference(startTime).inSeconds;
   final maxAllowedElapsedSeconds = inventory.isFinished
       ? wallClockDuration + (wallClockDuration * kSpeciesChartPostFinishWindowFactor).round()
@@ -132,9 +156,29 @@ Map<String, dynamic> prepareSpeciesAccumulationData(Inventory inventory, List<Sp
     speciesAccumulationData.add(SpeciesAccumulationData(i * intervalSize, cumulativeSpeciesCount));
   }
 
+  final chartMaxSeconds = totalIntervals * intervalSize;
+  final chartEndBoundary = startTime.add(Duration(seconds: chartMaxSeconds > 0 ? chartMaxSeconds : 0));
+  final normalizedPauses = InventoryTimingCalculator.normalizePauses(
+    inventory.pausesList,
+    referenceNow: endTime,
+    isLegacyPaused: inventory.isPaused,
+    legacyPauseStartTime: inventory.pauseStartTime,
+    clampStart: startTime,
+    clampEnd: chartEndBoundary,
+  );
+  final pauseRanges = normalizedPauses
+      .map(
+        (range) => ChartPauseRange(
+          startSeconds: range.start.difference(startTime).inMilliseconds / 1000.0,
+          endSeconds: range.end.difference(startTime).inMilliseconds / 1000.0,
+        ),
+      )
+      .toList();
+
   return {
     'data': speciesAccumulationData,
     'intervalSize': intervalSize,
     'duration': inventoryDurationSeconds,
+    'pauses': pauseRanges,
   };
 }
