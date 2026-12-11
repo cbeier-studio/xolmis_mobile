@@ -12,6 +12,7 @@ Depending on the chosen export format, an export operation may produce **a singl
 | | **Excel** | **1 file**                | Generates a single `.xlsx` workbook containing up to 5 worksheets: `Occurrences`, `Vegetation`, `Weather`, `POIs`, and `Events`.                             |
 | | **JSON** | **1 file**                | Single `.json` file wrapped in a standardized envelope.                                                                                                      |
 | | **KML** | **1 file**                | Single `.kml` spatial file with start/end coordinates and species POIs.                                                                                      |
+| **Inventory Statistics** | **Excel** | **1 file**      | Generates a single `.xlsx` workbook with 6 worksheets (summary & biodiversity indices, accumulation & rarefaction, hourly records, richness, conservation status, and shared/exclusive species) and native charts. |
 | **Nests** | **CSV** | Up to **2 files**         | Generates separate files: `..._revisions.csv` and `..._eggs.csv` (if egg measurements exist).                                                                |
 | | **Excel** | **1 file**                | Generates a single `.xlsx` workbook containing up to 3 worksheets: `Revisions`, `Nests` (summary), and `Eggs`.                                               |
 | | **JSON** | **1 file**                | Single `.json` file wrapped in a standardized envelope.                                                                                                      |
@@ -45,6 +46,7 @@ Contains individual species records and observation parameters collected during 
 | :--- | :--- | :--- |
 | `eventID` | String | Unique identifier of the inventory session (e.g., `CRS-20260330-001`). |
 | `samplingProtocol` | String | Inventory methodology (e.g., *Point Count*, *Transect*, *Mackinnon List*, *Casual*). |
+| `transportMode` | String | Transport mode used during the inventory (e.g., *On foot*, *Car*, *Boat*). |
 | `samplingEffort` | Integer | Planned duration or effort in minutes. |
 | `eventDate` | String | Start date (`YYYY-MM-DD`). |
 | `eventTime` | String | Start time (`HH:MM:SS`). |
@@ -65,6 +67,7 @@ Contains individual species records and observation parameters collected during 
 | `individualCount` | Integer | Number of individuals observed. |
 | `occurrenceTime` | String | Timestamp when the species occurrence was recorded (`HH:MM:SS` or `YYYY-MM-DD HH:MM:SS`). |
 | `isOutOfSample` | String | Flag indicating if observation occurred outside protocol duration (`Yes`/`No`). |
+| `isDoubtful` | String | Flag indicating if the species record was marked as doubtful (`Yes`/`No`). |
 | `distance` | String | Distance category or measured distance to the individual. |
 | `flightHeight` | String | Flight height category or height estimate. |
 | `flightDirection` | String | Flight direction / movement direction. |
@@ -83,6 +86,7 @@ Contains habitat and vegetation structure measurements associated with inventory
 | :--- | :--- | :--- |
 | `eventID` | String | Inventory session identifier. |
 | `samplingProtocol` | String | Inventory methodology. |
+| `transportMode` | String | Transport mode used during the inventory. |
 | `samplingEffort` | Integer | Planned duration in minutes. |
 | `eventDate` | String | Inventory start date (`YYYY-MM-DD`). |
 | `eventTime` | String | Inventory start time (`HH:MM:SS`). |
@@ -113,6 +117,7 @@ Contains atmospheric and weather condition samples recorded during inventories.
 | :--- | :--- | :--- |
 | `eventID` | String | Inventory session identifier. |
 | `samplingProtocol` | String | Inventory methodology. |
+| `transportMode` | String | Transport mode used during the inventory. |
 | `samplingEffort` | Integer | Planned duration in minutes. |
 | `eventDate` | String | Inventory start date (`YYYY-MM-DD`). |
 | `eventTime` | String | Inventory start time (`HH:MM:SS`). |
@@ -132,12 +137,13 @@ Contains atmospheric and weather condition samples recorded during inventories.
 
 #### Occurrence Points Table (`..._pois.csv` / Excel tab: `POIs`)
 
-Included in Excel workbooks to record individual GPS waypoints logged during species observations.
+Included in CSV and Excel exports to record individual GPS waypoints logged during species observations.
 
 | Column Name | Data Type | Description |
 | :--- | :--- | :--- |
 | `eventID` | String | Inventory session identifier. |
 | `samplingProtocol` | String | Inventory methodology. |
+| `transportMode` | String | Transport mode used during the inventory. |
 | `eventDate` | String | Inventory start date (`YYYY-MM-DD`). |
 | `locality` | String | Locality name. |
 | `recordedBy` | String | Observer initials. |
@@ -156,6 +162,7 @@ Included in Excel workbooks to summarize session-level metadata for each invento
 | :--- | :--- | :--- |
 | `eventID` | String | Unique inventory session identifier. |
 | `samplingProtocol` | String | Inventory methodology. |
+| `transportMode` | String | Transport mode used during the inventory. |
 | `samplingEffort` | Integer | Planned duration in minutes. |
 | `maxSpecies` | Integer | Target species list capacity (for Mackinnon lists). |
 | `eventDate` | String | Start date (`YYYY-MM-DD`). |
@@ -304,6 +311,7 @@ The **Field Journal** module offers flexible export options suitable for reporti
 - **Plain Text (`.txt`)**: Clean text output containing entry title, observer, creation/modification dates, tags, and unformatted note text.
 - **Markdown (`.md`)**: Formatted Markdown document with heading levels (`# Title`), bold metadata lines, and styled body paragraphs.
 - **Word (`.docx`)**: Fully styled Microsoft Word document with document headings, metadata sections, and formatted body text.
+- **PDF (`.pdf`)**: Formatted PDF document highlighting each entry's creation date and time along with its metadata and text.
 - **JSON (`.json`)**: Raw rich-text Delta JSON format enclosed in the standard `journals` JSON envelope.
 
 ## Full Database Backup (ZIP)

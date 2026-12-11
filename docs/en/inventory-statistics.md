@@ -21,8 +21,8 @@ At the top of the statistics screen, you will find key metrics:
 - **Sampled localities** – number of distinct localities represented.  
 - **Total richness** – total number of unique species across all selected inventories.  
 - **Average richness** – mean number of species per inventory.
-- **Shared species** – number of species shared between all selected inventories.
-- **Exclusive species** – number of species exclusive to each inventory.
+- **Shared species** – number of species shared across all selected inventories, with a **Details** button that opens detailed lists by inventory pair, including Jaccard and Sørensen similarity indices.
+- **Exclusive species** – number of species recorded exclusively in a single inventory, with a **Details** button that opens detailed lists per inventory and per inventory pair.
 
 These values provide a quick overview of sampling coverage and diversity.
 
@@ -35,7 +35,7 @@ This chart shows how species accumulate across the selected inventories.
 - Three lines are displayed:
   - **Pink line** – species within the sample only  
   - **Purple line** – all species, including those outside the sample  
-  - **Teal dashed line** – rarefaction curve (Mao Tau)  
+  - **Light green dashed line** – rarefaction curve (Mao Tau)  
 
 This visualization is especially useful for **Mackinnon lists** or sequential surveys, helping assess sampling completeness.
 
@@ -77,7 +77,7 @@ This chart helps highlight inventories with unusually high or low richness.
 
 ## Conservation Status
 
-Bar chart showing the species distribution in each category of global conservation status.
+Bar chart showing the species distribution in each category of global conservation status (Source: IUCN Red List).
 
 If any species are in a threatened category, a **View Species Table** button is available below the chart, which opens a list of the recorded threatened species.
 
@@ -98,6 +98,26 @@ If any species are in a threatened category, a **View Species Table** button is 
 ### Indices per Inventory
 
 Table with the same diversity indicators calculated for each selected inventory.
+
+## Exporting Statistics to Excel
+
+You can export the full statistics summary for the selected inventories to an Excel workbook (`.xlsx`).
+
+1. On the Statistics screen, tap the **Export statistics to Excel** icon in the top-right corner.
+2. Wait for the spreadsheet to be generated and choose how to save or share the file.
+
+The exported workbook includes six worksheets with structured data, biodiversity metrics, and native charts:
+
+- **Summary & Biodiversity Indices** – overview metrics, combined diversity indicators, and the per-inventory diversity table.
+- **Species Accumulation Curve** – accumulated species (total and within sample), rarefaction curve (Mao Tau), and line chart.
+- **Records per Hour** – hourly distribution of records and column chart.
+- **Species Richness** – richness per inventory with locality, type, date, and column chart.
+- **Conservation Status** – IUCN category distribution, column chart, and list of threatened species.
+- **Shared & Exclusive Species** – species shared across all inventories, pairwise shared species with Jaccard and Sørensen similarity indices, and exclusive species per inventory and per pair.
+
+!!! tip
+
+    For more details on exported files across the app, see [Export Formats](export-formats.md).
 
 ## When to Use Inventory Statistics
 

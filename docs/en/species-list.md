@@ -65,9 +65,9 @@ POIs are included when exporting to **KML**.
 
 ## Editing Species Details
 
-Long‑press a species in the list to open the action menu:
+You can edit a species record either by tapping the **species name** and tapping the **Edit** button on the details screen, or by long‑pressing the species in the list to open the action menu:
 
-- **Details** – Add notes or change the species.  
+- **Details** – Edit species information and optional fields (notes, habitat, detection mode, reproductive status, sex, activity/behavior, and doubtful record) or change the species.  
 - **Remove from sample** – Marks the species as recorded outside the sampling period.  
 - **Include in sample** – Reverses the above.  
 - **Add POI** – Records a new coordinate.  
@@ -126,7 +126,7 @@ During or after an inventory, a **species accumulation chart** can be visualized
 
 To view, tap the :material-chart-line-variant: icon on the right side of the search bar.
 
-If the inventory has a defined duration, a dashed line is displayed marking the end of the sampling period.
+If the inventory has a defined duration, a dashed line is displayed marking the end of the sampling period. If the inventory was paused, paused intervals are highlighted as shaded regions on the chart.
 
 This tool helps evaluate sampling completeness and inventory performance.
 

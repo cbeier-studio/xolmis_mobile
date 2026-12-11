@@ -4,27 +4,41 @@
 
 ### New features
 
+* Added option to export inventory statistics to Excel (.xlsx) with data, biodiversity indices, and charts.
+* Added PDF export option for field journal notes.
+* Added pause history tracking in inventories, with paused periods highlighted on the species accumulation chart.
+* Added an individuals counter in the inventories list when individuals are counted.
 * Added transport mode field in inventory.
 * Added doubtful record field in species record.
 * Added lifer (first record) indicator in inventory species list.
 * Added new optional fields in species records: habitat, detection mode, reproductive status, sex, and activity/behavior.
 * Added global conservation status indicator in species list.
 * Added indicators and shared and exclusive species lists in selected inventories statistics.
-* Added charts and species list in selected inventories statistics.
-* Added species indexes in selected inventories statistics.
+* Added threatened species chart and list in selected inventories statistics.
+* Added biodiversity indices and species rarefaction curve (Mao Tau) in selected inventories statistics.
 
 ### Improvements
 
-* Added help online link in app.
-* Modified CSV and Excel export layout to improve compatibility with other softwares.
+* Improved accuracy of elapsed time calculation across active timers, inventory details, exports, and statistics.
+* When reactivating a finished inventory, the time it remained finished is now automatically recorded as a pause.
+* Unified export flow for inventories, nests, specimens, and field journal, allowing you to name files and export to multiple formats at once.
+* Added option to edit species records directly from the species details screen.
+* Added smoother transitions and visual animations across screens, menus, counters, and timers.
+* Added link to online help in the app.
+* Modified CSV and Excel export layout to improve compatibility with other software.
 * Edit date, time and coordinates in inventories, nests and specimens.
 * Missing geographical coordinates indicator.
 * Show elapsed time in inventory details.
 * Revamped statistics screen design.
-* Unified export flow allowing to define the name of the files and export to more than one format at a time.
 
 ### Bug fixes
 
+* Fixed an issue where paused time could be counted as elapsed time after reopening the app or in interval qualitative inventories.
+* Fixed a black screen occurring after renaming an inventory.
+* Fixed the inventory ID field not updating immediately after using the automatic ID generator.
+* Fixed vegetation and weather reminders when finishing an inventory.
+* Fixed Excel export formatting so numeric fields are saved as numbers and blank fields remain empty.
+* Fixed exporting individual records from the item options menu (inventories, nests, specimens, and field journal).
 * The dialog to change the number of individuals of a species was not applying the value informed.
 * The statistics screen of selected inventories was stuck in loading.
 * Share Excel files sometimes did not work.

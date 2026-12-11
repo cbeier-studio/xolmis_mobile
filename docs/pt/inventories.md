@@ -6,7 +6,7 @@ O módulo **Inventários** é o núcleo do Xolmis Mobile, permitindo registrar l
 
 1. Abra **Inventários** no menu principal.  
 2. Toque no botão **+** no canto inferior direito.  
-3. Escolha o (**tipo de inventário**)[inventory-types.md] (qualitativo, temporizado, intervalos, Mackinnon, transecto, ponto de escuta etc.).  
+3. Escolha o [**tipo de inventário**](inventory-types.md) (qualitativo, temporizado, intervalos, Mackinnon, transecto, ponto de escuta etc.).  
 4. Preencha os campos necessários:
    - **ID** (ou gere automaticamente)
    - **Meio de locomoção** (se aplicável)
@@ -16,7 +16,7 @@ O módulo **Inventários** é o núcleo do Xolmis Mobile, permitindo registrar l
    - **Total de observadores**
 5. Toque em **Iniciar inventário**.
 
-O inventário começa imediatamente e aparece na aba **Ativos**.
+O inventário começa imediatamente e aparece na aba **Ativos**. Cada item na lista de inventários exibe o total de espécies registradas e, quando há indivíduos contados, um contador com o total de indivíduos.
 
 ## Editar um Inventário
 
@@ -27,6 +27,8 @@ Para editar um inventário existente:
 3. Modifique campos como:
    - ID  
    - Localidade  
+   - Meio de locomoção  
+   - Data, hora e coordenadas  
    - Total de observadores  
    - Status de descartado  
 
@@ -51,6 +53,13 @@ Alguns métodos terminam automaticamente:
 - Listas por intervalos (após três intervalos vazios)  
 - Pontos de escuta (após a duração definida)
 
+## Pausar e Retomar um Inventário
+
+Inventários ativos com cronômetro podem ser pausados sempre que a amostragem for interrompida e retomados posteriormente.
+
+- Os intervalos de pausa são registrados automaticamente e descontados do tempo decorrido de amostragem.
+- Os períodos em pausa são destacados como áreas sombreadas na curva de acumulação de espécies do inventário.
+
 ## Reativar um Inventário
 
 Inventários finalizados podem ser reabertos se necessário.
@@ -58,7 +67,7 @@ Inventários finalizados podem ser reabertos se necessário.
 1. Toque e segure um inventário **finalizado**.  
 2. Selecione **Reativar**.
 
-O inventário retorna à aba **Ativos** e pode ser editado novamente.
+O inventário retorna à aba **Ativos** e pode ser editado novamente. O período em que o inventário permaneceu finalizado é registrado automaticamente como pausa para manter o cálculo do tempo decorrido e das estatísticas preciso.
 
 ## Excluir um Inventário
 

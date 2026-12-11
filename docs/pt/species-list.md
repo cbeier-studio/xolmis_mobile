@@ -65,9 +65,9 @@ POIs são incluídos ao exportar para **KML**.
 
 ## Editando Detalhes da Espécie
 
-Toque e segure uma espécie na lista para abrir o menu de ações:
+Você pode editar um registro de espécie tocando no **nome da espécie** e depois no botão **Editar** na tela de detalhes, ou tocando e segurando a espécie na lista para abrir o menu de ações:
 
-- **Detalhes** – Adicionar notas ou alterar a espécie.  
+- **Detalhes** – Editar informações da espécie e campos opcionais (observações, habitat, modo de detecção, status reprodutivo, sexo, atividade/comportamento e registro duvidoso) ou alterar a espécie.  
 - **Remover da amostra** – Marca a espécie como registrada fora do período de amostragem.  
 - **Incluir na amostra** – Reverte a ação acima.  
 - **Adicionar POI** – Registra uma nova coordenada.  
@@ -126,7 +126,7 @@ Durante ou após a execução de um inventário é possível visualizar uma **cu
 
 Para visualizar, clique no ícone :material-chart-line-variant: na direita da barra de busca.
 
-Se o inventário tiver uma duração definida, uma linha tracejada é exibida no gráfico marcando o fim do período de amostragem.
+Se o inventário tiver uma duração definida, uma linha tracejada é exibida no gráfico marcando o fim do período de amostragem. Se o inventário tiver sido pausado, os intervalos em pausa aparecem destacados como áreas sombreadas no gráfico.
 
 Essa ferramenta ajuda a avaliar a completude da amostragem e o desempenho do inventário.
 

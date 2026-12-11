@@ -6,6 +6,10 @@ Esta seção documenta as mudanças, novos recursos e melhorias introduzidas em 
 
 ### Novos recursos
 
+- Adicionada opção para exportar as estatísticas dos inventários para Excel (.xlsx) com dados, índices de biodiversidade e gráficos.
+- Adicionada opção de exportação em PDF para as notas do diário de campo.
+- Adicionado registro de pausas nos inventários, com os períodos pausados destacados no gráfico de acumulação de espécies.
+- Adicionado contador de indivíduos na lista de inventários quando há indivíduos contados.
 - Adicionado campo de modo de locomoção no inventário.  
 - Adicionado campo de registro duvidoso no registro da espécie.  
 - Indicador de lifer (primeiro registro) na lista de espécies do inventário.
@@ -13,20 +17,30 @@ Esta seção documenta as mudanças, novos recursos e melhorias introduzidas em 
 - Adicionado indicador de estado de conservação global na lista de espécies.
 - Adicionados indicadores e listas de espécies compartilhadas e exclusivas nas estatísticas dos inventários selecionados.
 - Adicionado gráfico e lista de espécies ameaçadas nas estatísticas dos inventários selecionados.
-- Adicionados índices de biodiversidade nas estatísticas dos inventários selecionados.
+- Adicionados índices de biodiversidade e curva de rarefação de espécies (Mao Tau) nas estatísticas dos inventários selecionados.
 
 ### Melhorias
 
+- Melhorada a precisão do cálculo do tempo decorrido nos cronômetros, detalhes do inventário, exportações e estatísticas.
+- Ao reativar um inventário encerrado, o tempo em que ele permaneceu inativo agora é registrado automaticamente como pausa.
+- Fluxo unificado de exportação para inventários, ninhos, espécimes e diário de campo, permitindo definir o nome dos arquivos e exportar para mais de um formato de uma vez.
+- Adicionada opção para editar registros de espécies diretamente na tela de detalhes da espécie.
+- Adicionadas transições e animações mais suaves em telas, menus, contadores e cronômetros.
 - Adicionado link para a ajuda online no app.  
 - Modificado layout de arquivos CSV e Excel exportados para melhorar compatibilidade com outros softwares.
 - Edição de data, hora e coordenadas de inventários, ninhos e espécimes.  
 - Indicador de coordenadas geográficas faltantes.
 - Mostra tempo decorrido nos detalhes do inventário.
 - Renovado visual das telas de estatísticas.
-- Fluxo unificado de exportação permitindo definir o nome dos arquivos e exportar para mais de um formato de uma vez.
 
 ### Correções
 
+- Corrigido problema em que o tempo em pausa podia ser contado como tempo decorrido após reabrir o aplicativo ou em listas qualitativas por intervalos.
+- Corrigida tela preta que ocorria ao renomear um inventário.
+- Corrigido o campo de ID do inventário que não era atualizado na tela após usar o gerador automático.
+- Corrigidos os lembretes de vegetação e clima ao encerrar um inventário.
+- Corrigida a formatação de arquivos Excel exportados para que campos numéricos sejam salvos como números e campos em branco permaneçam vazios.
+- Corrigida a exportação de registros individuais pelo menu de opções (inventários, ninhos, espécimes e diário de campo).
 - Diálogo para alterar o número de indivíduos de uma espécie não estava aplicando o valor informado.
 - Tela de estatísticas dos inventários selecionados ficava travada no carregamento.
 - Compartilhamento de arquivos Excel algumas vezes não funcionava.

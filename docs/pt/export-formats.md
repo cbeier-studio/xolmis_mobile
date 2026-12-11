@@ -12,6 +12,7 @@ Dependendo do formato escolhido, uma operação de exportação pode gerar **um 
 | | **Excel** | **1 arquivo**                  | Gera uma planilha `.xlsx` única contendo até 5 abas: `Occurrences`, `Vegetation`, `Weather`, `POIs` e `Events`.                                                     |
 | | **JSON** | **1 arquivo**                  | Arquivo `.json` único envolvido em um envelope padronizado.                                                                                                         |
 | | **KML** | **1 arquivo**                  | Arquivo espacial `.kml` único com pontos de início/fim e POIs de espécies.                                                                                          |
+| **Estatísticas de Inventários** | **Excel** | **1 arquivo**      | Gera uma planilha `.xlsx` única com 6 abas (resumo e índices de biodiversidade, acumulação e rarefação, registros por hora, riqueza, estado de conservação e espécies compartilhadas/exclusivas) e gráficos nativos. |
 | **Ninhos** | **CSV** | Até **2 arquivos**             | Gera arquivos separados: `..._revisions.csv` e `..._eggs.csv` (se houver medições de ovos).                                                                         |
 | | **Excel** | **1 arquivo**                  | Gera uma planilha `.xlsx` única contendo até 3 abas: `Revisions`, `Nests` (resumo) e `Eggs`.                                                                        |
 | | **JSON** | **1 arquivo**                  | Arquivo `.json` único envolvido em um envelope padronizado.                                                                                                         |
@@ -45,6 +46,7 @@ Contém os registros de espécies e os parâmetros de observação coletados dur
 | :--- | :--- | :--- |
 | `eventID` | Texto | Identificador único da sessão de inventário (ex.: `CRS-20260330-001`). |
 | `samplingProtocol` | Texto | Metodologia do inventário (ex.: *Point Count*, *Transect*, *Mackinnon List*, *Casual*). |
+| `transportMode` | Texto | Meio de locomoção utilizado no inventário (ex.: *A pé*, *Carro*, *Barco*). |
 | `samplingEffort` | Inteiro | Duração ou esforço planejado em minutos. |
 | `eventDate` | Texto | Data de início (`YYYY-MM-DD`). |
 | `eventTime` | Texto | Hora de início (`HH:MM:SS`). |
@@ -65,6 +67,7 @@ Contém os registros de espécies e os parâmetros de observação coletados dur
 | `individualCount` | Inteiro | Quantidade de indivíduos observados. |
 | `occurrenceTime` | Texto | Horário do registro da espécie (`HH:MM:SS` ou `YYYY-MM-DD HH:MM:SS`). |
 | `isOutOfSample` | Texto | Indica se a observação ocorreu fora do tempo padronizado (`Yes`/`No`). |
+| `isDoubtful` | Texto | Indica se o registro da espécie foi marcado como duvidoso (`Yes`/`No`). |
 | `distance` | Texto | Categoria de distância ou distância estimada do indivíduo. |
 | `flightHeight` | Texto | Categoria ou estimativa de altura de voo. |
 | `flightDirection` | Texto | Direção de voo ou deslocamento. |
@@ -83,6 +86,7 @@ Contém medições de estrutura da vegetação e habitat associadas aos inventá
 | :--- | :--- | :--- |
 | `eventID` | Texto | Identificador da sessão de inventário. |
 | `samplingProtocol` | Texto | Metodologia do inventário. |
+| `transportMode` | Texto | Meio de locomoção utilizado no inventário. |
 | `samplingEffort` | Inteiro | Duração planejada em minutos. |
 | `eventDate` | Texto | Data de início do inventário (`YYYY-MM-DD`). |
 | `eventTime` | Texto | Hora de início do inventário (`HH:MM:SS`). |
@@ -113,6 +117,7 @@ Contém amostras das condições atmosféricas registradas durante o inventário
 | :--- | :--- | :--- |
 | `eventID` | Texto | Identificador da sessão de inventário. |
 | `samplingProtocol` | Texto | Metodologia do inventário. |
+| `transportMode` | Texto | Meio de locomoção utilizado no inventário. |
 | `samplingEffort` | Inteiro | Duração planejada em minutos. |
 | `eventDate` | Texto | Data de início do inventário (`YYYY-MM-DD`). |
 | `eventTime` | Texto | Hora de início do inventário (`HH:MM:SS`). |
@@ -132,12 +137,13 @@ Contém amostras das condições atmosféricas registradas durante o inventário
 
 #### Tabela de Pontos de Ocorrência (`..._pois.csv` / Aba no Excel: `POIs`)
 
-Incluída nas planilhas Excel para registrar waypoints de GPS individuais marcados durante a observação de espécies.
+Incluída nas exportações em CSV e Excel para registrar waypoints de GPS individuais marcados durante a observação de espécies.
 
 | Nome da Coluna | Tipo de Dado | Descrição |
 | :--- | :--- | :--- |
 | `eventID` | Texto | Identificador da sessão de inventário. |
 | `samplingProtocol` | Texto | Metodologia do inventário. |
+| `transportMode` | Texto | Meio de locomoção utilizado no inventário. |
 | `eventDate` | Texto | Data de início do inventário (`YYYY-MM-DD`). |
 | `locality` | Texto | Nome da localidade. |
 | `recordedBy` | Texto | Iniciais do observador. |
@@ -156,6 +162,7 @@ Incluída nas planilhas Excel para resumir os metadados da sessão de cada inven
 | :--- | :--- | :--- |
 | `eventID` | Texto | Identificador único da sessão de inventário. |
 | `samplingProtocol` | Texto | Metodologia do inventário. |
+| `transportMode` | Texto | Meio de locomoção utilizado no inventário. |
 | `samplingEffort` | Inteiro | Duração planejada em minutos. |
 | `maxSpecies` | Inteiro | Capacidade de lista de espécies (para Listas de Mackinnon). |
 | `eventDate` | Texto | Data de início (`YYYY-MM-DD`). |
@@ -304,6 +311,7 @@ O módulo **Diário de Campo** oferece formatos flexíveis de exportação para 
 - **Texto Simples (`.txt`)**: Texto limpo contendo título da nota, observador, datas de criação/modificação, tags e o corpo da nota.
 - **Markdown (`.md`)**: Documento formatado em Markdown com títulos (`# Título`), metadados em negrito e parágrafos estruturados.
 - **Word (`.docx`)**: Documento do Microsoft Word formatado com estilos nativos de títulos, metadados e parágrafos.
+- **PDF (`.pdf`)**: Documento PDF formatado destacando a data e hora de criação de cada nota, seus metadados e o texto.
 - **JSON (`.json`)**: Estrutura nativa Delta JSON formatada com estilo rich-text dentro do envelope `journals`.
 
 ## Backup Completo do Banco de Dados (ZIP)

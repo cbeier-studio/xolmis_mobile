@@ -35,7 +35,7 @@ Este gráfico mostra como as espécies se acumulam ao longo dos inventários sel
 - Três linhas são exibidas:
   - **Linha rosa** – espécies dentro da amostra  
   - **Linha roxa** – todas as espécies, incluindo as fora da amostra
-  - **Linha turquesa tracejada** - curva de rarefação (Mao Tau)
+  - **Linha verde-clara tracejada** – curva de rarefação (Mao Tau)
 
 Essa visualização é especialmente útil para **listas de Mackinnon** ou levantamentos sequenciais, ajudando a avaliar a completude da amostragem.
 
@@ -79,7 +79,7 @@ Esse gráfico ajuda a destacar inventários com riqueza excepcionalmente alta ou
 
 ## Estado de Conservação
 
-Gráfico de barras que mostra a distribuição das espécies nas diferentes categorias de estado de conservação global.
+Gráfico de barras que mostra a distribuição das espécies nas diferentes categorias de estado de conservação global (Fonte: Lista Vermelha da IUCN).
 
 Caso alguma espécie esteja em alguma categoria de ameaça, abaixo do gráfico é disponibilizado um botão **Ver Tabela de Espécies**, que abre a lista das espécies registradas ameaçadas.
 
@@ -100,6 +100,26 @@ Caso alguma espécie esteja em alguma categoria de ameaça, abaixo do gráfico �
 ### Índices por Inventário
 
 Tabela com os mesmos indicadores de diversidade calculados para cada inventário selecionado.
+
+## Exportando Estatísticas para Excel
+
+Você pode exportar o conjunto completo de estatísticas dos inventários selecionados para uma planilha do Excel (`.xlsx`).
+
+1. Na tela de Estatísticas, toque no ícone **Exportar estatísticas para Excel** no canto superior direito.
+2. Aguarde a geração da planilha e escolha como salvar ou compartilhar o arquivo.
+
+O arquivo exportado contém seis abas com dados estruturados, índices de biodiversidade e gráficos nativos:
+
+- **Estatísticas e Índices de Biodiversidade** – resumo geral, indicadores de diversidade combinados e tabela de índices por inventário.
+- **Curva de Acumulação de Espécies** – espécies acumuladas (total e dentro da amostra), curva de rarefação (Mao Tau) e gráfico de linhas.
+- **Registros por Hora** – distribuição horária dos registros e gráfico de colunas.
+- **Riqueza de Espécies** – riqueza por inventário com localidade, tipo, data e gráfico de colunas.
+- **Estado de Conservação** – distribuição por categoria da IUCN, gráfico de colunas e lista de espécies ameaçadas.
+- **Espécies Compartilhadas e Exclusivas** – espécies compartilhadas entre todos os inventários, compartilhadas por par (com índices de similaridade de Jaccard e Sørensen) e exclusivas por inventário e por par.
+
+!!! tip
+
+    Para mais detalhes sobre os arquivos exportados pelo app, consulte [Formatos de Exportação](export-formats.md).
 
 ## Quando Usar as Estatísticas de Inventários
 

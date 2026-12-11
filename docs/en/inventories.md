@@ -6,7 +6,7 @@ The **Inventories** module is the core of Xolmis Mobile, allowing you to record 
 
 1. Open **Inventories** from the main menu.  
 2. Tap the **+** button in the lower-right corner.  
-3. Choose the (**inventory type**)[inventory-types.md] (qualitative, timed, interval, Mackinnon, transect, point count, etc.).  
+3. Choose the [**inventory type**](inventory-types.md) (qualitative, timed, interval, Mackinnon, transect, point count, etc.).  
 4. Fill in the required fields:
    - **ID** (or generate automatically)
    - **Transport mode** (if applicable)
@@ -16,7 +16,7 @@ The **Inventories** module is the core of Xolmis Mobile, allowing you to record 
    - **Total observers**
 5. Tap **Start Inventory**.
 
-The inventory begins immediately and appears in the **Active** tab.
+The inventory begins immediately and appears in the **Active** tab. Each item in the inventories list shows the recorded species count and, when individuals are counted, a total individuals counter.
 
 ## Edit an Inventory
 
@@ -27,6 +27,8 @@ To edit an existing inventory:
 3. Modify fields such as:
    - ID  
    - Locality  
+   - Transport mode  
+   - Date, time, and coordinates  
    - Total observers  
    - Discarded status  
 
@@ -51,6 +53,13 @@ Some methods end automatically:
 - Interval lists (after three empty intervals)  
 - Point counts (after the defined duration)
 
+## Pause and Resume an Inventory
+
+Active timed inventories can be paused whenever sampling is interrupted and resumed later.
+
+- Paused intervals are recorded automatically and excluded from the elapsed sampling time.
+- Pause periods are displayed as shaded regions on the inventory's species accumulation chart.
+
 ## Reactivate an Inventory
 
 Finished inventories can be reopened if needed.
@@ -58,7 +67,7 @@ Finished inventories can be reopened if needed.
 1. Long-press a **finished** inventory.  
 2. Select **Reactivate**.
 
-The inventory returns to the **Active** tab and can be edited again.
+The inventory returns to the **Active** tab and can be edited again. The inactive period while the inventory remained finished is automatically recorded as a pause so that elapsed time and statistics remain accurate.
 
 ## Delete an Inventory
 
