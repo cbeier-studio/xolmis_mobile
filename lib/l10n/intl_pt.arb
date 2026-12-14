@@ -3251,5 +3251,46 @@
   "@statsExportSubject": {
     "type": "text",
     "description": "Default subject when sharing exported statistics"
+  },
+  "importIncomingJsonDialogTitle": "Importar arquivo JSON",
+  "@importIncomingJsonDialogTitle": {
+    "type": "text",
+    "description": "Title of confirmation dialog when opening a JSON file from outside the app"
+  },
+  "importIncomingJsonDialogMessage": "Deseja importar {recordCount, plural, one{1 registro} other{{recordCount} registros}} de {dataType} do arquivo \"{fileName}\"?",
+  "@importIncomingJsonDialogMessage": {
+    "type": "text",
+    "description": "Confirmation message shown before importing a JSON file opened via system intent",
+    "placeholders": {
+      "recordCount": {
+        "type": "int"
+      },
+      "dataType": {
+        "type": "String"
+      },
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "errorOpeningIncomingJsonFile": "Não foi possível abrir o arquivo JSON: {errorMessage}",
+  "@errorOpeningIncomingJsonFile": {
+    "type": "text",
+    "description": "Error message shown when an incoming JSON file cannot be parsed or validated",
+    "placeholders": {
+      "errorMessage": {
+        "type": "String"
+      }
+    }
+  },
+  "unsupportedJsonSchema": "Esquema JSON não suportado: {schema}.",
+  "@unsupportedJsonSchema": {
+    "type": "text",
+    "description": "Error message shown when an incoming JSON file declares an unknown schema",
+    "placeholders": {
+      "schema": {
+        "type": "String"
+      }
+    }
   }
 }

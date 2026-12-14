@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:side_sheet/side_sheet.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xolmis/utils/import_utils.dart';
 import 'package:xolmis/utils/utils.dart';
 
 import 'providers/inventory_provider.dart';
@@ -14,6 +17,7 @@ import 'providers/journal_provider.dart';
 import 'data/database/database_helper.dart';
 import 'data/daos/inventory_dao.dart';
 import 'data/daos/species_dao.dart';
+import 'services/incoming_file_service.dart';
 import 'services/species_update_service.dart';
 
 import 'main.dart';
@@ -31,7 +35,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// Top-level shell that manages app navigation and startup orchestration.
 class MainScreen extends StatefulWidget {
-  const MainScreen({super.key});
+  /// Optional service override for receiving external JSON files (used in tests).
+  final IncomingFileService? incomingFileService;
+
+  const MainScreen({super.key, this.incomingFileService});
 
   @override
   State<MainScreen> createState() => _MainScreenState();
@@ -64,6 +71,10 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   late InventoryProvider inventoryProvider;
   late InventoryDao inventoryDao;
   late SpeciesDao speciesDao;
+  late final IncomingFileService _incomingFileService;
+  StreamSubscription<IncomingFile>? _incomingFileSubscription;
+  final List<IncomingFile> _pendingIncomingFiles = <IncomingFile>[];
+  bool _isHandlingIncomingFile = false;
 
   @override
   void initState() {
@@ -72,10 +83,13 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     inventoryProvider = context.read<InventoryProvider>();
     inventoryDao = context.read<InventoryDao>();
     speciesDao = context.read<SpeciesDao>();
+    _incomingFileService = widget.incomingFileService ?? IncomingFileService();
 
     // Register the observer to listen to changes in the app state
     WidgetsBinding.instance.addObserver(this);
     debugPrint('[MAIN_SCREEN] initState: WidgetsBindingObserver registered.');
+
+    _setupIncomingFileListener();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       debugPrint('[MAIN_SCREEN] initState: addPostFrameCallback triggered. Scheduling _resumeAllActiveTimers.');
@@ -84,6 +98,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         // Synchronize and restart the timers when start the screen
         _resumeAllActiveTimers();
       });
+      _checkInitialIncomingFile();
     });
 
     // Initialize _navItems here if labels depend on S.of(context)
@@ -238,12 +253,79 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     setState(() {
       _showInventoryExportOnboarding = false;
     });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _processPendingIncomingFiles();
+    });
+  }
+
+  /// Subscribes to warm-start incoming JSON file events from Android/iOS.
+  void _setupIncomingFileListener() {
+    _incomingFileSubscription = _incomingFileService.incomingFiles.listen(
+      _enqueueIncomingFile,
+      onError: (Object error) {
+        debugPrint('[MAIN_SCREEN] Incoming file stream error: $error');
+      },
+    );
+  }
+
+  /// Queries any cold-start incoming JSON file delivered when launching the app.
+  Future<void> _checkInitialIncomingFile() async {
+    final initialFile = await _incomingFileService.getInitialFile();
+    if (initialFile != null && mounted) {
+      _enqueueIncomingFile(initialFile);
+    }
+  }
+
+  /// Queues an incoming file for confirmation and import once the shell is ready.
+  void _enqueueIncomingFile(IncomingFile file) {
+    _pendingIncomingFiles.add(file);
+    _processPendingIncomingFiles();
+  }
+
+  /// Processes queued incoming JSON files sequentially with user confirmation.
+  Future<void> _processPendingIncomingFiles() async {
+    if (!mounted ||
+        _isHandlingIncomingFile ||
+        _showInventoryExportOnboarding ||
+        _pendingIncomingFiles.isEmpty) {
+      return;
+    }
+
+    _isHandlingIncomingFile = true;
+    final incomingFile = _pendingIncomingFiles.removeAt(0);
+
+    try {
+      final importedSchema = await importJsonFileWithConfirmation(
+        context,
+        filePath: incomingFile.path,
+        fileName: incomingFile.fileName,
+      );
+
+      if (importedSchema != null && mounted) {
+        final targetIndex = importedSchema.targetModule.index;
+        if (targetIndex >= 0 &&
+            targetIndex < _navItems.length &&
+            _selectedIndex != targetIndex) {
+          setState(() {
+            _selectedIndex = targetIndex;
+          });
+        }
+      }
+    } finally {
+      await _incomingFileService.deleteStagedFile(incomingFile.path);
+      _isHandlingIncomingFile = false;
+      if (mounted && _pendingIncomingFiles.isNotEmpty) {
+        unawaited(_processPendingIncomingFiles());
+      }
+    }
   }
 
   @override
   void dispose() {
     // Remove the observer to avoid memory leaks
     debugPrint('[MAIN_SCREEN] dispose: InventoriesScreen is being disposed.');
+    _incomingFileSubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

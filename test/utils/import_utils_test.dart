@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xolmis/core/core_consts.dart';
@@ -7,6 +8,7 @@ import 'package:xolmis/data/models/journal.dart';
 import 'package:xolmis/data/models/nest.dart';
 import 'package:xolmis/data/models/specimen.dart';
 import 'package:xolmis/utils/export_utils.dart';
+import 'package:xolmis/utils/import_utils.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -303,6 +305,157 @@ void main() {
       expect(restored.notes, equals(original.notes));
       expect(restored.observer, equals(original.observer));
       expect(jsonDecode(restored.notes!), isA<List>());
+    });
+  });
+
+  group('Incoming JSON Envelope Inspection', () {
+    test('JsonImportSchema resolves all supported schemas and target modules', () {
+      expect(JsonImportSchema.fromSchemaName('inventories'), JsonImportSchema.inventories);
+      expect(JsonImportSchema.inventories.targetModule, StartupModule.inventories);
+
+      expect(JsonImportSchema.fromSchemaName('NESTS'), JsonImportSchema.nests);
+      expect(JsonImportSchema.nests.targetModule, StartupModule.nests);
+
+      expect(JsonImportSchema.fromSchemaName(' specimens '), JsonImportSchema.specimens);
+      expect(JsonImportSchema.specimens.targetModule, StartupModule.specimens);
+
+      expect(JsonImportSchema.fromSchemaName('journals'), JsonImportSchema.journals);
+      expect(JsonImportSchema.journals.targetModule, StartupModule.fieldJournal);
+
+      expect(JsonImportSchema.fromSchemaName('unknown'), isNull);
+      expect(JsonImportSchema.fromSchemaName(null), isNull);
+    });
+
+    test('inspectXolmisJsonString detects schema, recordCount, and fileName', () {
+      final raw = jsonEncode({
+        'source': kExportSource,
+        'schema': 'nests',
+        'schemaVersion': kExportSchemaVersion,
+        'records': [
+          {'fieldNumber': 'N-01'},
+          {'fieldNumber': 'N-02'},
+        ],
+      });
+
+      final inspection = inspectXolmisJsonString(
+        raw,
+        filePath: '/tmp/staged_nests.json',
+        fileName: 'my_nests.json',
+      );
+
+      expect(inspection.schema, JsonImportSchema.nests);
+      expect(inspection.recordCount, 2);
+      expect(inspection.filePath, '/tmp/staged_nests.json');
+      expect(inspection.fileName, 'my_nests.json');
+    });
+
+    test('inspectXolmisJsonString falls back to basename when fileName is omitted', () {
+      final raw = jsonEncode({
+        'source': kExportSource,
+        'schema': 'inventories',
+        'records': <dynamic>[],
+      });
+
+      final inspection = inspectXolmisJsonString(
+        raw,
+        filePath: '/data/incoming_files/inv_2026.json',
+      );
+
+      expect(inspection.schema, JsonImportSchema.inventories);
+      expect(inspection.recordCount, 0);
+      expect(inspection.fileName, 'inv_2026.json');
+    });
+
+    test('inspectXolmisJsonString rejects invalid JSON syntax', () {
+      expect(
+        () => inspectXolmisJsonString('{not valid json', filePath: 'bad.json'),
+        throwsA(
+          isA<JsonEnvelopeFormatException>().having(
+            (e) => e.code,
+            'code',
+            JsonEnvelopeValidationError.invalidFormat,
+          ),
+        ),
+      );
+    });
+
+    test('inspectXolmisJsonString rejects wrong export source', () {
+      final raw = jsonEncode({
+        'source': 'Other App',
+        'schema': 'inventories',
+        'records': <dynamic>[],
+      });
+
+      expect(
+        () => inspectXolmisJsonString(raw, filePath: 'other.json'),
+        throwsA(
+          isA<JsonEnvelopeFormatException>().having(
+            (e) => e.code,
+            'code',
+            JsonEnvelopeValidationError.invalidSource,
+          ),
+        ),
+      );
+    });
+
+    test('inspectXolmisJsonString rejects unsupported schema', () {
+      final raw = jsonEncode({
+        'source': kExportSource,
+        'schema': 'checklists',
+        'records': <dynamic>[],
+      });
+
+      expect(
+        () => inspectXolmisJsonString(raw, filePath: 'unknown.json'),
+        throwsA(
+          isA<JsonEnvelopeFormatException>()
+              .having((e) => e.code, 'code', JsonEnvelopeValidationError.unsupportedSchema)
+              .having((e) => e.schema, 'schema', 'checklists'),
+        ),
+      );
+    });
+
+    test('inspectXolmisJsonString rejects missing records list', () {
+      final raw = jsonEncode({
+        'source': kExportSource,
+        'schema': 'journals',
+        'records': {'not': 'a list'},
+      });
+
+      expect(
+        () => inspectXolmisJsonString(raw, filePath: 'bad_records.json'),
+        throwsA(
+          isA<JsonEnvelopeFormatException>().having(
+            (e) => e.code,
+            'code',
+            JsonEnvelopeValidationError.invalidFormat,
+          ),
+        ),
+      );
+    });
+
+    test('inspectXolmisJsonFile reads and validates a JSON file from disk', () async {
+      final tempDir = await Directory.systemTemp.createTemp('xolmis_import_test_');
+      try {
+        final file = File('${tempDir.path}/specimens.json');
+        await file.writeAsString(
+          jsonEncode({
+            'source': kExportSource,
+            'schema': 'specimens',
+            'schemaVersion': kExportSchemaVersion,
+            'records': [
+              {'fieldNumber': 'SP-1'},
+            ],
+          }),
+        );
+
+        final inspection = await inspectXolmisJsonFile(file.path);
+        expect(inspection.schema, JsonImportSchema.specimens);
+        expect(inspection.recordCount, 1);
+        expect(inspection.fileName, 'specimens.json');
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
     });
   });
 }

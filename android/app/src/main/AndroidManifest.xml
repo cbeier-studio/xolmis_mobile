@@ -47,6 +47,41 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+
+            <!-- Open JSON files via "Open with" by MIME type -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:mimeType="application/json"/>
+                <data android:mimeType="text/json"/>
+            </intent-filter>
+
+            <!-- Open .json files when apps provide a generic MIME type -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:host="*"/>
+                <data android:mimeType="*/*"/>
+                <data android:pathPattern=".*\\.json"/>
+                <data android:pathPattern=".*\\..*\\.json"/>
+                <data android:pathPattern=".*\\..*\\..*\\.json"/>
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.json"/>
+                <data android:pathPattern=".*\\.JSON"/>
+            </intent-filter>
+
+            <!-- Receive JSON files via Android Share sheet -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="application/json"/>
+                <data android:mimeType="text/json"/>
+            </intent-filter>
         </activity>
 
         <!-- Don't delete the meta-data below.

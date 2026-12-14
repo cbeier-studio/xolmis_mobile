@@ -4576,6 +4576,30 @@ abstract class S {
   /// In en, this message translates to:
   /// **'Inventory statistics'**
   String get statsExportSubject;
+
+  /// Title of confirmation dialog when opening a JSON file from outside the app
+  ///
+  /// In en, this message translates to:
+  /// **'Import JSON file'**
+  String get importIncomingJsonDialogTitle;
+
+  /// Confirmation message shown before importing a JSON file opened via system intent
+  ///
+  /// In en, this message translates to:
+  /// **'Do you want to import {recordCount, plural, one{1 record} other{{recordCount} records}} of {dataType} from \"{fileName}\"?'**
+  String importIncomingJsonDialogMessage(int recordCount, String dataType, String fileName);
+
+  /// Error message shown when an incoming JSON file cannot be parsed or validated
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open JSON file: {errorMessage}'**
+  String errorOpeningIncomingJsonFile(String errorMessage);
+
+  /// Error message shown when an incoming JSON file declares an unknown schema
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported JSON schema: {schema}.'**
+  String unsupportedJsonSchema(String schema);
 }
 
 class _SDelegate extends LocalizationsDelegate<S> {

@@ -2517,4 +2517,28 @@ class SPt extends S {
 
   @override
   String get statsExportSubject => 'Estatísticas de inventários';
+
+  @override
+  String get importIncomingJsonDialogTitle => 'Importar arquivo JSON';
+
+  @override
+  String importIncomingJsonDialogMessage(int recordCount, String dataType, String fileName) {
+    String _temp0 = intl.Intl.pluralLogic(
+      recordCount,
+      locale: localeName,
+      other: '$recordCount registros',
+      one: '1 registro',
+    );
+    return 'Deseja importar $_temp0 de $dataType do arquivo \"$fileName\"?';
+  }
+
+  @override
+  String errorOpeningIncomingJsonFile(String errorMessage) {
+    return 'Não foi possível abrir o arquivo JSON: $errorMessage';
+  }
+
+  @override
+  String unsupportedJsonSchema(String schema) {
+    return 'Esquema JSON não suportado: $schema.';
+  }
 }

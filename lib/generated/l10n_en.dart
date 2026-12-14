@@ -2480,4 +2480,28 @@ class SEn extends S {
 
   @override
   String get statsExportSubject => 'Inventory statistics';
+
+  @override
+  String get importIncomingJsonDialogTitle => 'Import JSON file';
+
+  @override
+  String importIncomingJsonDialogMessage(int recordCount, String dataType, String fileName) {
+    String _temp0 = intl.Intl.pluralLogic(
+      recordCount,
+      locale: localeName,
+      other: '$recordCount records',
+      one: '1 record',
+    );
+    return 'Do you want to import $_temp0 of $dataType from \"$fileName\"?';
+  }
+
+  @override
+  String errorOpeningIncomingJsonFile(String errorMessage) {
+    return 'Could not open JSON file: $errorMessage';
+  }
+
+  @override
+  String unsupportedJsonSchema(String schema) {
+    return 'Unsupported JSON schema: $schema.';
+  }
 }

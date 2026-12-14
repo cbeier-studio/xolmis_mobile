@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xolmis/generated/l10n.dart';
@@ -111,6 +112,305 @@ String _buildImportSummaryMessage(
   );
 }
 
+/// Supported Xolmis JSON export schemas that can be imported into the app.
+enum JsonImportSchema {
+  /// Inventory records (`schema == 'inventories'`).
+  inventories('inventories', StartupModule.inventories),
+
+  /// Nest records (`schema == 'nests'`).
+  nests('nests', StartupModule.nests),
+
+  /// Specimen records (`schema == 'specimens'`).
+  specimens('specimens', StartupModule.specimens),
+
+  /// Field journal records (`schema == 'journals'`).
+  journals('journals', StartupModule.fieldJournal);
+
+  /// Schema identifier written inside the JSON export envelope.
+  final String schemaName;
+
+  /// App module tab corresponding to this schema.
+  final StartupModule targetModule;
+
+  const JsonImportSchema(this.schemaName, this.targetModule);
+
+  /// Resolves a [JsonImportSchema] from its envelope `schema` string.
+  static JsonImportSchema? fromSchemaName(String? value) {
+    if (value == null) return null;
+    final normalized = value.trim().toLowerCase();
+    for (final schema in JsonImportSchema.values) {
+      if (schema.schemaName == normalized) {
+        return schema;
+      }
+    }
+    return null;
+  }
+}
+
+/// Machine-readable reason why a Xolmis JSON envelope failed validation.
+enum JsonEnvelopeValidationError {
+  /// The JSON document is malformed or missing a `records` array.
+  invalidFormat,
+
+  /// The JSON envelope `source` does not match [kExportSource].
+  invalidSource,
+
+  /// The JSON envelope `schema` is missing or unsupported.
+  unsupportedSchema,
+}
+
+/// Typed [FormatException] thrown when inspecting an invalid Xolmis JSON file.
+class JsonEnvelopeFormatException implements FormatException {
+  /// Validation failure category.
+  final JsonEnvelopeValidationError code;
+
+  /// Unrecognized schema string, when [code] is
+  /// [JsonEnvelopeValidationError.unsupportedSchema].
+  final String? schema;
+
+  @override
+  final String message;
+
+  @override
+  final dynamic source;
+
+  @override
+  final int? offset;
+
+  /// Creates a [JsonEnvelopeFormatException].
+  const JsonEnvelopeFormatException(
+    this.code,
+    this.message, {
+    this.schema,
+    this.source,
+    this.offset,
+  });
+
+  @override
+  String toString() => 'JsonEnvelopeFormatException: $message';
+}
+
+/// Summary of a validated incoming Xolmis JSON file prior to import.
+class JsonImportInspection {
+  /// Detected Xolmis export schema.
+  final JsonImportSchema schema;
+
+  /// Number of entries in the envelope `records` list.
+  final int recordCount;
+
+  /// Local path to the JSON file.
+  final String filePath;
+
+  /// Display name of the JSON file.
+  final String fileName;
+
+  /// Creates a [JsonImportInspection].
+  const JsonImportInspection({
+    required this.schema,
+    required this.recordCount,
+    required this.filePath,
+    required this.fileName,
+  });
+}
+
+/// Parses and validates a Xolmis JSON export envelope from raw JSON text.
+///
+/// Throws a [JsonEnvelopeFormatException] when the payload is not a valid JSON
+/// object, has an unexpected `source`, has an unsupported `schema`, or does
+/// not contain a `records` array.
+JsonImportInspection inspectXolmisJsonString(
+  String jsonString, {
+  required String filePath,
+  String? fileName,
+}) {
+  final resolvedFileName =
+      (fileName != null && fileName.trim().isNotEmpty)
+          ? fileName.trim()
+          : p.basename(filePath);
+
+  final dynamic jsonData;
+  try {
+    jsonData = jsonDecode(jsonString);
+  } on FormatException catch (e) {
+    throw JsonEnvelopeFormatException(
+      JsonEnvelopeValidationError.invalidFormat,
+      e.message,
+      source: e.source,
+      offset: e.offset,
+    );
+  }
+
+  if (jsonData is! Map<String, dynamic>) {
+    throw const JsonEnvelopeFormatException(
+      JsonEnvelopeValidationError.invalidFormat,
+      'Expected a JSON object envelope.',
+    );
+  }
+
+  if (jsonData['source'] != kExportSource) {
+    throw const JsonEnvelopeFormatException(
+      JsonEnvelopeValidationError.invalidSource,
+      'Invalid JSON source. Expected: $kExportSource.',
+    );
+  }
+
+  final rawSchema = jsonData['schema']?.toString();
+  final schema = JsonImportSchema.fromSchemaName(rawSchema);
+  if (schema == null) {
+    throw JsonEnvelopeFormatException(
+      JsonEnvelopeValidationError.unsupportedSchema,
+      'Unsupported JSON schema: ${rawSchema ?? ''}.',
+      schema: rawSchema,
+    );
+  }
+
+  final records = jsonData['records'];
+  if (records is! List) {
+    throw const JsonEnvelopeFormatException(
+      JsonEnvelopeValidationError.invalidFormat,
+      'Expected a records array in the JSON envelope.',
+    );
+  }
+
+  return JsonImportInspection(
+    schema: schema,
+    recordCount: records.length,
+    filePath: filePath,
+    fileName: resolvedFileName,
+  );
+}
+
+/// Reads and validates a Xolmis JSON export envelope from [filePath].
+Future<JsonImportInspection> inspectXolmisJsonFile(
+  String filePath, {
+  String? fileName,
+}) async {
+  final file = File(filePath);
+  final jsonString = await file.readAsString();
+  return inspectXolmisJsonString(
+    jsonString,
+    filePath: filePath,
+    fileName: fileName,
+  );
+}
+
+/// Formats an incoming JSON inspection or read error into a localized message.
+String formatIncomingJsonError(BuildContext context, Object error) {
+  final l10n = S.of(context);
+  if (error is JsonEnvelopeFormatException) {
+    switch (error.code) {
+      case JsonEnvelopeValidationError.invalidFormat:
+        return l10n.invalidJsonFormatExpectedObjectOrArray;
+      case JsonEnvelopeValidationError.invalidSource:
+        return l10n.invalidJsonSource;
+      case JsonEnvelopeValidationError.unsupportedSchema:
+        final schema = error.schema?.trim() ?? '';
+        if (schema.isEmpty) {
+          return l10n.invalidJsonSchema;
+        }
+        return l10n.unsupportedJsonSchema(schema);
+    }
+  }
+
+  if (error is FormatException) {
+    return l10n.errorOpeningIncomingJsonFile(error.message);
+  }
+
+  return l10n.errorOpeningIncomingJsonFile(error.toString());
+}
+
+/// Returns the localized user-facing label for a [JsonImportSchema].
+String _localizedSchemaLabel(BuildContext context, JsonImportSchema schema) {
+  final l10n = S.of(context);
+  switch (schema) {
+    case JsonImportSchema.inventories:
+      return l10n.inventories;
+    case JsonImportSchema.nests:
+      return l10n.nests;
+    case JsonImportSchema.specimens:
+      return l10n.specimens(2);
+    case JsonImportSchema.journals:
+      return l10n.fieldJournal;
+  }
+}
+
+/// Inspects an incoming JSON file, asks the user for confirmation, and imports
+/// its records using the matching schema handler.
+///
+/// Returns the imported [JsonImportSchema] when the user confirmed and the
+/// import flow ran, or `null` if validation failed or the user cancelled.
+Future<JsonImportSchema?> importJsonFileWithConfirmation(
+  BuildContext context, {
+  required String filePath,
+  String? fileName,
+}) async {
+  late final JsonImportInspection inspection;
+  try {
+    inspection = await inspectXolmisJsonFile(filePath, fileName: fileName);
+  } catch (error) {
+    debugPrint('[importJsonFileWithConfirmation] Failed to inspect JSON: $error');
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          persist: true,
+          showCloseIcon: true,
+          backgroundColor: Theme.of(context).colorScheme.error,
+          content: Text(formatIncomingJsonError(context, error)),
+        ),
+      );
+    }
+    return null;
+  }
+
+  if (!context.mounted) return null;
+
+  final dataTypeLabel = _localizedSchemaLabel(context, inspection.schema);
+  final bool? confirmed = await showDialog<bool>(
+    context: context,
+    barrierDismissible: true,
+    builder: (BuildContext dialogContext) {
+      final l10n = S.of(dialogContext);
+      return AlertDialog(
+        title: Text(l10n.importIncomingJsonDialogTitle),
+        content: Text(
+          l10n.importIncomingJsonDialogMessage(
+            inspection.recordCount,
+            dataTypeLabel,
+            inspection.fileName,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.import),
+          ),
+        ],
+      );
+    },
+  );
+
+  if (confirmed != true || !context.mounted) {
+    return null;
+  }
+
+  switch (inspection.schema) {
+    case JsonImportSchema.inventories:
+      await importInventoryFromJsonFile(context, inspection.filePath);
+    case JsonImportSchema.nests:
+      await importNestsFromJsonFile(context, inspection.filePath);
+    case JsonImportSchema.specimens:
+      await importSpecimensFromJsonFile(context, inspection.filePath);
+    case JsonImportSchema.journals:
+      await importJournalsFromJsonFile(context, inspection.filePath);
+  }
+
+  return inspection.schema;
+}
+
 /// Imports inventory records from an exported JSON file selected by the user.
 ///
 /// The selected file must use the shared export envelope defined by
@@ -126,13 +426,6 @@ String _buildImportSummaryMessage(
 /// show UI feedback. The method guards against using the context after it is no
 /// longer mounted.
 Future<void> importInventoryFromJson(BuildContext context) async {
-  bool isDialogShown = false;
-  int newImportedCount = 0;
-  int updatedCount = 0;
-  int skippedCount = 0;
-  int totalInventoriesToImport = 0;
-  List<String> importErrors = [];
-  
   try {
     // Pick a JSON file
     PlatformFile? result = await FilePicker.pickFile(
@@ -146,13 +439,46 @@ Future<void> importInventoryFromJson(BuildContext context) async {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             showCloseIcon: true,
-            content: Text(S.of(context).noFileSelected)),
+            content: Text(S.of(context).noFileSelected),
+          ),
         );
       }
       return;
     }
 
-    final filePath = result.path!;
+    if (!context.mounted) return;
+    await importInventoryFromJsonFile(context, result.path!);
+  } catch (error) {
+    debugPrint('Error selecting inventory JSON file: $error');
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          persist: true,
+          showCloseIcon: true,
+          backgroundColor: Theme.of(context).colorScheme.error,
+          content: Text(
+            '${S.of(context).errorImportingInventory}: ${error.toString()}',
+          ),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    }
+  }
+}
+
+/// Imports inventory records from the exported JSON file at [filePath].
+Future<void> importInventoryFromJsonFile(
+  BuildContext context,
+  String filePath,
+) async {
+  bool isDialogShown = false;
+  int newImportedCount = 0;
+  int updatedCount = 0;
+  int skippedCount = 0;
+  int totalInventoriesToImport = 0;
+  List<String> importErrors = [];
+
+  try {
     final file = File(filePath);
 
     // Show a loading dialog
@@ -396,12 +722,6 @@ Future<void> importInventoryFromJson(BuildContext context) async {
 /// The [context] is used to access the provider, localized strings, and UI
 /// elements such as the progress dialog and result `SnackBar`s.
 Future<void> importNestsFromJson(BuildContext context) async {
-  bool isDialogShown = false;
-  int newImportedCount = 0;
-  int updatedCount = 0;
-  int skippedCount = 0;
-  List<String> importErrors = [];
-
   try {
     // Pick a JSON file
     PlatformFile? result = await FilePicker.pickFile(
@@ -409,8 +729,45 @@ Future<void> importNestsFromJson(BuildContext context) async {
       allowedExtensions: ['json'],
     );
 
-    if (result != null && result.path != null) {
-      final filePath = result.path!;
+    if (result == null || result.path == null) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(S.of(context).noFileSelected)),
+      );
+      return;
+    }
+
+    if (!context.mounted) return;
+    await importNestsFromJsonFile(context, result.path!);
+  } catch (error) {
+    debugPrint('Error selecting nests JSON file: $error');
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        persist: true,
+        showCloseIcon: true,
+        backgroundColor: Theme.of(context).colorScheme.error,
+        content: Text(
+          '${S.of(context).errorImportingNests}: ${error.toString()}',
+        ),
+      ),
+    );
+  }
+}
+
+/// Imports nest records from the exported JSON file at [filePath].
+Future<void> importNestsFromJsonFile(
+  BuildContext context,
+  String filePath,
+) async {
+  bool isDialogShown = false;
+  int newImportedCount = 0;
+  int updatedCount = 0;
+  int skippedCount = 0;
+  List<String> importErrors = [];
+
+  try {
+    if (filePath.isNotEmpty) {
       final file = File(filePath);
 
       // Show a loading dialog
@@ -588,12 +945,6 @@ Future<void> importNestsFromJson(BuildContext context) async {
 /// The [context] provides access to the provider tree, localized messages, and
 /// transient UI feedback such as dialogs and `SnackBar`s.
 Future<void> importSpecimensFromJson(BuildContext context) async {
-  bool isDialogShown = false;
-  int newImportedCount = 0;
-  int updatedCount = 0;
-  int skippedCount = 0;
-  List<String> importErrors = [];
-
   try {
     // Pick a JSON file
     PlatformFile? result = await FilePicker.pickFile(
@@ -601,8 +952,45 @@ Future<void> importSpecimensFromJson(BuildContext context) async {
       allowedExtensions: ['json'],
     );
 
-    if (result != null && result.path != null) {
-      final filePath = result.path!;
+    if (result == null || result.path == null) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(S.of(context).noFileSelected)),
+      );
+      return;
+    }
+
+    if (!context.mounted) return;
+    await importSpecimensFromJsonFile(context, result.path!);
+  } catch (error) {
+    debugPrint('Error selecting specimens JSON file: $error');
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        persist: true,
+        showCloseIcon: true,
+        backgroundColor: Theme.of(context).colorScheme.error,
+        content: Text(
+          '${S.of(context).errorImportingSpecimens}: ${error.toString()}',
+        ),
+      ),
+    );
+  }
+}
+
+/// Imports specimen records from the exported JSON file at [filePath].
+Future<void> importSpecimensFromJsonFile(
+  BuildContext context,
+  String filePath,
+) async {
+  bool isDialogShown = false;
+  int newImportedCount = 0;
+  int updatedCount = 0;
+  int skippedCount = 0;
+  List<String> importErrors = [];
+
+  try {
+    if (filePath.isNotEmpty) {
       final file = File(filePath);
 
       // Show a loading dialog
@@ -928,22 +1316,7 @@ Map<String, dynamic> _normalizeJournalJsonRecord(Map<String, dynamic> item) {
 /// Entries with conflicting titles can be updated or skipped based on user
 /// preference, following the same conflict resolution pattern as specimens and nests.
 Future<void> importJournalsFromJson(BuildContext context) async {
-  bool isDialogShown = false;
-  int newImportedCount = 0;
-  int updatedCount = 0;
-  int skippedCount = 0;
-  int errorCount = 0;
-  List<String> importErrors = [];
-
   try {
-    // Get provider reference BEFORE any async operations that might unmount context
-    late FieldJournalProvider journalProvider;
-    if (!context.mounted) {
-      debugPrint('[importJournalsFromJson] Context not mounted at start');
-      return;
-    }
-    journalProvider = Provider.of<FieldJournalProvider>(context, listen: false);
-
     final result = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['json'],
@@ -975,6 +1348,45 @@ Future<void> importJournalsFromJson(BuildContext context) async {
       }
       return;
     }
+
+    if (!context.mounted) return;
+    await importJournalsFromJsonFile(context, filePath);
+  } catch (error) {
+    debugPrint('[importJournalsFromJson] Exception selecting file: $error');
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        persist: true,
+        showCloseIcon: true,
+        backgroundColor: Theme.of(context).colorScheme.error,
+        content: Text(
+          '${S.of(context).errorImportingJournals}: ${error.toString()}',
+        ),
+      ),
+    );
+  }
+}
+
+/// Imports field journal entries from the exported JSON file at [filePath].
+Future<void> importJournalsFromJsonFile(
+  BuildContext context,
+  String filePath,
+) async {
+  bool isDialogShown = false;
+  int newImportedCount = 0;
+  int updatedCount = 0;
+  int skippedCount = 0;
+  int errorCount = 0;
+  List<String> importErrors = [];
+
+  try {
+    // Get provider reference BEFORE any async operations that might unmount context
+    late FieldJournalProvider journalProvider;
+    if (!context.mounted) {
+      debugPrint('[importJournalsFromJson] Context not mounted at start');
+      return;
+    }
+    journalProvider = Provider.of<FieldJournalProvider>(context, listen: false);
 
     debugPrint('[importJournalsFromJson] File selected: $filePath');
     final file = File(filePath);

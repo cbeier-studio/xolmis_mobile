@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Added support for opening exported Xolmis JSON files directly from external apps via Android intents (`VIEW` and `SEND`) and iOS document open/share flows, with schema auto-detection, confirmation dialog, and automatic navigation to the target module.
 - Added explicit pause interval history (`inventory_pauses` table, DB v34) and shaded pause regions on inventory species accumulation charts.
 - Added individuals counter pill in the inventories list when the inventory has counted individuals (> 0).
 - Added option to export inventory statistics to Excel (.xlsx) with data, biodiversity metrics, and native charts.
