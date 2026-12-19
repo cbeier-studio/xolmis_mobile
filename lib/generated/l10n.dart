@@ -4600,6 +4600,12 @@ abstract class S {
   /// In en, this message translates to:
   /// **'Unsupported JSON schema: {schema}.'**
   String unsupportedJsonSchema(String schema);
+
+  /// Message asking user confirmation to increment the individual count of an existing species in another active quantitative inventory
+  ///
+  /// In en, this message translates to:
+  /// **'{speciesName} is already recorded in inventory {inventoryId}. Do you want to add {count, plural, one{1 individual} other{{count} individuals}} to its count?'**
+  String confirmAddIndividualToOtherInventory(String speciesName, String inventoryId, int count);
 }
 
 class _SDelegate extends LocalizationsDelegate<S> {

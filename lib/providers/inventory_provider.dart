@@ -141,6 +141,7 @@ class InventoryProvider with ChangeNotifier {
       await _inventoryDao.insertInventory(inventory, position: position);
       _inventories.add(inventory);
       _inventoryMap[inventory.id] = inventory; // Add to the map
+      _speciesProvider.setSpeciesListForInventory(inventory.id, inventory.speciesList);
       notifyListeners();
       debugPrint('[PROVIDER] ...Success. Starting timer for new inventory.');
       if (context.mounted) {
@@ -221,6 +222,7 @@ class InventoryProvider with ChangeNotifier {
 
     _inventories.removeWhere((inventory) => inventory.id == id);
     _inventoryMap.remove(id);
+    _speciesProvider.removeInventoryCache(id);
     notifyListeners();
     debugPrint('[PROVIDER] ...Removal complete for $id. Notifying listeners.');
   }
@@ -332,8 +334,11 @@ class InventoryProvider with ChangeNotifier {
     if (inventory != null) {
       _inventoryMap.remove(oldId);
       inventory.id = newId;
+      inventory.speciesList =
+          inventory.speciesList.map((species) => species.copyWith(inventoryId: newId)).toList();
       _inventoryMap[newId] = inventory;
     }
+    _speciesProvider.renameInventoryCache(oldId, newId);
     notifyListeners();
   }
 
@@ -432,6 +437,7 @@ class InventoryProvider with ChangeNotifier {
       final removedInventories = _inventoryMap.values.where((inv) => !dbInventoryIds.contains(inv.id)).toList();
       for (var inv in removedInventories) {
         inv.cancelTimer();
+        _speciesProvider.removeInventoryCache(inv.id);
       }
 
       _inventoryMap.removeWhere((id, inventory) => !dbInventoryIds.contains(id));
@@ -463,6 +469,7 @@ class InventoryProvider with ChangeNotifier {
             _inventories.add(detailedInventory);
             _inventoryMap[id] = detailedInventory;
           }
+          _speciesProvider.setSpeciesListForInventory(id, detailedInventory.speciesList);
         } catch (e) {
           debugPrint('[PROVIDER] !!! ERROR loading active inventory details for $id: $e');
         }
@@ -490,6 +497,7 @@ class InventoryProvider with ChangeNotifier {
         _inventoryMap[inventoryId] = inventoryFromDb;
       }
       _inventoryMap[inventoryId] = _inventoryMap[inventoryId] ?? inventoryFromDb;
+      _speciesProvider.setSpeciesListForInventory(inventoryId, inventoryFromDb.speciesList);
       notifyListeners();
       debugPrint('[PROVIDER] Loaded complete details for inventory: $inventoryId');
     } catch (e) {
@@ -517,6 +525,7 @@ class InventoryProvider with ChangeNotifier {
           _inventoryMap[id] = inventoryFromDb;
           inventories.add(inventoryFromDb);
         }
+        _speciesProvider.setSpeciesListForInventory(id, inventoryFromDb.speciesList);
       }
       notifyListeners();
       debugPrint('[PROVIDER] Loaded complete details for ${inventories.length} inventories');

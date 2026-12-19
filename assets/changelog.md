@@ -4,6 +4,7 @@
 
 ### New features
 
+* Added support for opening exported Xolmis JSON files directly from external apps via Android intents and iOS document open/share flows, with schema auto-detection, confirmation dialog, and automatic navigation to the target module.
 * Added option to export inventory statistics to Excel (.xlsx) with data, biodiversity indices, and charts.
 * Added PDF export option for field journal notes.
 * Added pause history tracking in inventories, with paused periods highlighted on the species accumulation chart.
@@ -33,6 +34,8 @@
 
 ### Bug fixes
 
+* Prompt for confirmation before incrementing an existing species' individual count in an active quantitative inventory when propagating a species from another inventory.
+* Fixed duplicate species records being created in non-detection inventories during cross-inventory propagation (e.g. after app restart or inventory rename when cache was not yet loaded) and prevented concurrent/re-entrant or whitespace/case-variant duplicate insertions.
 * Fixed an issue where paused time could be counted as elapsed time after reopening the app or in interval qualitative inventories.
 * Fixed a black screen occurring after renaming an inventory.
 * Fixed the inventory ID field not updating immediately after using the automatic ID generator.

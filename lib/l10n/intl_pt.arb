@@ -3292,5 +3292,21 @@
         "type": "String"
       }
     }
+  },
+  "confirmAddIndividualToOtherInventory": "{speciesName} já está registrada no inventário {inventoryId}. Deseja adicionar {count, plural, one{1 indivíduo} other{{count} indivíduos}} à sua contagem?",
+  "@confirmAddIndividualToOtherInventory": {
+    "type": "text",
+    "description": "Message asking user confirmation to increment the individual count of an existing species in another active quantitative inventory",
+    "placeholders": {
+      "speciesName": {
+        "type": "String"
+      },
+      "inventoryId": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

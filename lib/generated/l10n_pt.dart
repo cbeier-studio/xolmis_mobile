@@ -2541,4 +2541,10 @@ class SPt extends S {
   String unsupportedJsonSchema(String schema) {
     return 'Esquema JSON não suportado: $schema.';
   }
+
+  @override
+  String confirmAddIndividualToOtherInventory(String speciesName, String inventoryId, int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count indivíduos', one: '1 indivíduo');
+    return '$speciesName já está registrada no inventário $inventoryId. Deseja adicionar $_temp0 à sua contagem?';
+  }
 }

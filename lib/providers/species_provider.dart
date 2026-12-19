@@ -20,6 +20,13 @@ class SpeciesProvider with ChangeNotifier {
   }
 
   final Map<String, List<Species>> _speciesMap = {};
+  final Map<String, Future<void>> _loadingFutures = {};
+  final Set<String> _pendingSpeciesInsertions = {};
+
+  static String _normalizeName(String name) => name.trim().toLowerCase();
+
+  static String _insertionKey(String inventoryId, String speciesName) =>
+      '$inventoryId::${_normalizeName(speciesName)}';
 
   /// Emits the current individual count for the active species record.
   final ValueNotifier<int> individualsCountNotifier = ValueNotifier<int>(0);
@@ -34,30 +41,100 @@ class SpeciesProvider with ChangeNotifier {
     return _speciesMap.keys.toList();
   }
 
+  /// Returns whether species records for [inventoryId] are currently cached.
+  bool hasLoadedSpeciesForInventory(String inventoryId) {
+    return _speciesMap.containsKey(inventoryId);
+  }
+
+  /// Replaces the cached species list for [inventoryId] without querying storage.
+  void setSpeciesListForInventory(String inventoryId, List<Species> speciesList) {
+    if (inventoryId.isEmpty) {
+      return;
+    }
+    final copiedList = List<Species>.from(speciesList);
+    _speciesMap[inventoryId] = copiedList;
+
+    if (_poiProvider != null) {
+      for (final species in copiedList) {
+        if (species.id != null) {
+          _poiProvider!.setPoiListForSpecies(species.id!, species.pois);
+        }
+      }
+    }
+
+    notifyListeners();
+  }
+
+  /// Moves cached species records from [oldId] to [newId] after an inventory rename.
+  void renameInventoryCache(String oldId, String newId) {
+    if (oldId == newId || !_speciesMap.containsKey(oldId)) {
+      return;
+    }
+    final speciesList = _speciesMap.remove(oldId)!;
+    _speciesMap[newId] =
+        speciesList.map((species) => species.copyWith(inventoryId: newId)).toList();
+    notifyListeners();
+  }
+
+  /// Removes cached species records associated with [inventoryId].
+  void removeInventoryCache(String inventoryId) {
+    if (_speciesMap.remove(inventoryId) != null) {
+      notifyListeners();
+    }
+  }
+
   /// Loads all species records associated with [inventoryId].
   Future<void> loadSpeciesForInventory(String inventoryId) async {
     if (inventoryId.isEmpty) {
       debugPrint('[PROVIDER] !!! Invalid inventoryId: empty or null');
       return;
     }
-    try {
-      final speciesList = await _speciesDao.getSpeciesByInventory(inventoryId, false);
-      _speciesMap[inventoryId] = speciesList;
 
-      if (_poiProvider != null) {
-        for (final species in speciesList) {
-          if (species.id != null) {
-            _poiProvider!.setPoiListForSpecies(species.id!, species.pois);
+    late final Future<void> loadFuture;
+    loadFuture = () async {
+      try {
+        final speciesList = await _speciesDao.getSpeciesByInventory(inventoryId, false);
+        _speciesMap[inventoryId] = speciesList;
+
+        if (_poiProvider != null) {
+          for (final species in speciesList) {
+            if (species.id != null) {
+              _poiProvider!.setPoiListForSpecies(species.id!, species.pois);
+            }
           }
         }
-      }
 
-      debugPrint('[PROVIDER] Loaded ${speciesList.length} species for inventory $inventoryId');
-    } catch (e) {
-      debugPrint('[PROVIDER] !!! ERROR loading species list for inventory $inventoryId: $e');
-    } finally {
-      notifyListeners();
+        debugPrint('[PROVIDER] Loaded ${speciesList.length} species for inventory $inventoryId');
+      } catch (e) {
+        debugPrint('[PROVIDER] !!! ERROR loading species list for inventory $inventoryId: $e');
+      } finally {
+        if (identical(_loadingFutures[inventoryId], loadFuture)) {
+          _loadingFutures.remove(inventoryId);
+        }
+        notifyListeners();
+      }
+    }();
+
+    _loadingFutures[inventoryId] = loadFuture;
+    await loadFuture;
+  }
+
+  /// Ensures species records for [inventoryId] are loaded in cache before returning them.
+  Future<List<Species>> ensureSpeciesLoadedForInventory(String inventoryId) async {
+    if (inventoryId.isEmpty) {
+      return [];
     }
+
+    final pendingLoad = _loadingFutures[inventoryId];
+    if (pendingLoad != null) {
+      await pendingLoad;
+    }
+
+    if (!_speciesMap.containsKey(inventoryId)) {
+      await loadSpeciesForInventory(inventoryId);
+    }
+
+    return _speciesMap[inventoryId] ?? [];
   }
 
   /// Returns the cached species list for [inventoryId].
@@ -81,25 +158,73 @@ class SpeciesProvider with ChangeNotifier {
   }
 
   /// Adds [species] to [inventoryId] and updates the inventory counts.
-  Future<void> addSpecies(BuildContext context, String inventoryId, Species species) async {
-    debugPrint('[PROVIDER] Adding species ${species.name} to inventory $inventoryId');
-    await _speciesDao.insertSpecies(inventoryId, species);
-    
-    // Check if the species list is empty for the inventory ID
-    if (_speciesMap[inventoryId] == null) {
-      debugPrint('[PROVIDER] Initializing species list for inventory $inventoryId');
-      _speciesMap[inventoryId] = [];
+  ///
+  /// When [allowDuplicates] is `false`, ensures the inventory cache is loaded
+  /// and checks both memory and storage so duplicate species names (trimmed,
+  /// case-insensitive) cannot be inserted concurrently or from a stale cache.
+  Future<void> addSpecies(
+    BuildContext context,
+    String inventoryId,
+    Species species, {
+    bool allowDuplicates = true,
+  }) async {
+    final insertionKey = _insertionKey(inventoryId, species.name);
+    if (!allowDuplicates) {
+      if (_pendingSpeciesInsertions.contains(insertionKey)) {
+        debugPrint(
+          '[PROVIDER] Skipping concurrent duplicate insertion of ${species.name} in inventory $inventoryId',
+        );
+        return;
+      }
+      _pendingSpeciesInsertions.add(insertionKey);
     }
 
-    // Add the species to the list
-    debugPrint('[PROVIDER] Adding species ${species.name} to local list for inventory $inventoryId');
-    _speciesMap[inventoryId]!.add(species);
-    
-    if (context.mounted) {
-      debugPrint('[PROVIDER] Updating species count for inventory $inventoryId');
-      Provider.of<InventoryProvider>(context, listen: false).updateSpeciesCount(inventoryId);
+    try {
+      if (!allowDuplicates) {
+        await ensureSpeciesLoadedForInventory(inventoryId);
+        final existingInMemory = findSpeciesInInventory(inventoryId, species.name);
+        if (existingInMemory != null) {
+          debugPrint(
+            '[PROVIDER] Skipping duplicate species ${species.name} already in cache for inventory $inventoryId',
+          );
+          return;
+        }
+        final existingInDb = await _speciesDao.findSpeciesByNameInInventory(
+          inventoryId,
+          species.name,
+        );
+        if (existingInDb != null) {
+          debugPrint(
+            '[PROVIDER] Skipping duplicate species ${species.name} already in DB for inventory $inventoryId',
+          );
+          await loadSpeciesForInventory(inventoryId);
+          return;
+        }
+      }
+
+      debugPrint('[PROVIDER] Adding species ${species.name} to inventory $inventoryId');
+      await _speciesDao.insertSpecies(inventoryId, species);
+
+      // Check if the species list is empty for the inventory ID
+      if (_speciesMap[inventoryId] == null) {
+        debugPrint('[PROVIDER] Initializing species list for inventory $inventoryId');
+        _speciesMap[inventoryId] = [];
+      }
+
+      // Add the species to the list
+      debugPrint('[PROVIDER] Adding species ${species.name} to local list for inventory $inventoryId');
+      _speciesMap[inventoryId]!.add(species);
+
+      if (context.mounted) {
+        debugPrint('[PROVIDER] Updating species count for inventory $inventoryId');
+        Provider.of<InventoryProvider>(context, listen: false).updateSpeciesCount(inventoryId);
+      }
+      notifyListeners();
+    } finally {
+      if (!allowDuplicates) {
+        _pendingSpeciesInsertions.remove(insertionKey);
+      }
     }
-    notifyListeners();
   }
 
   /// Updates a species record in storage and in the local inventory cache.
@@ -208,10 +333,26 @@ class SpeciesProvider with ChangeNotifier {
     }
   }
 
-  /// Returns whether [speciesName] already exists in [inventoryId].
-  bool speciesExistsInInventory(String inventoryId, String speciesName) {
+  /// Returns the cached [Species] matching [speciesName] (trimmed,
+  /// case-insensitive) in [inventoryId], or `null` if not found.
+  Species? findSpeciesInInventory(String inventoryId, String speciesName) {
+    final normalizedTarget = _normalizeName(speciesName);
+    if (normalizedTarget.isEmpty) {
+      return null;
+    }
     final speciesList = getSpeciesForInventory(inventoryId);
-    return speciesList.any((species) => species.name == speciesName);
+    for (final species in speciesList) {
+      if (_normalizeName(species.name) == normalizedTarget) {
+        return species;
+      }
+    }
+    return null;
+  }
+
+  /// Returns whether [speciesName] already exists in [inventoryId]
+  /// (trimmed, case-insensitive).
+  bool speciesExistsInInventory(String inventoryId, String speciesName) {
+    return findSpeciesInInventory(inventoryId, speciesName) != null;
   }
 
   /// Returns whether [species] is the first record of that species in storage.

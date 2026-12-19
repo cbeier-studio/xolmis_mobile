@@ -115,6 +115,26 @@ class SpeciesDao {
     }).toList();
   }
 
+  /// Returns the first [Species] record in [inventoryId] whose trimmed name
+  /// matches [speciesName] case-insensitively, or `null` if none exists.
+  Future<Species?> findSpeciesByNameInInventory(
+    String inventoryId,
+    String speciesName,
+  ) async {
+    final normalizedTarget = speciesName.trim().toLowerCase();
+    if (inventoryId.isEmpty || normalizedTarget.isEmpty) {
+      return null;
+    }
+
+    final speciesList = await getSpeciesByInventory(inventoryId, false);
+    for (final species in speciesList) {
+      if (species.name.trim().toLowerCase() == normalizedTarget) {
+        return species;
+      }
+    }
+    return null;
+  }
+
   /// Returns the total number of rows in the `species` table.
   Future<int> countAllSpeciesRecords() async {
     final db = await _dbHelper.database;

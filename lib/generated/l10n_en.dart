@@ -2504,4 +2504,10 @@ class SEn extends S {
   String unsupportedJsonSchema(String schema) {
     return 'Unsupported JSON schema: $schema.';
   }
+
+  @override
+  String confirmAddIndividualToOtherInventory(String speciesName, String inventoryId, int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count individuals', one: '1 individual');
+    return '$speciesName is already recorded in inventory $inventoryId. Do you want to add $_temp0 to its count?';
+  }
 }

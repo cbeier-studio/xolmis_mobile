@@ -4,6 +4,7 @@
 
 ### Novas funcionalidades
 
+* Adicionado suporte para abrir arquivos JSON exportados do Xolmis diretamente de aplicativos externos via intents do Android e fluxos de abertura/compartilhamento de documentos do iOS, com detecção automática de esquema, diálogo de confirmação e navegação automática para o módulo de destino.
 * Adicionada opção para exportar as estatísticas dos inventários para Excel (.xlsx) com dados, índices de biodiversidade e gráficos.
 * Adicionada opção de exportação em PDF para as notas do diário de campo.
 * Adicionado registro de pausas nos inventários, com os períodos pausados destacados no gráfico de acumulação de espécies.
@@ -33,6 +34,8 @@
 
 ### Correções
 
+* Pede confirmação antes de incrementar a contagem de indivíduos de uma espécie existente em um inventário quantitativo ativo ao propagar uma espécie de outro inventário.
+* Corrigido problema em que registros duplicados de espécies eram criados em inventários sem detecção durante a propagação entre inventários (por exemplo, após reiniciar o aplicativo ou renomear um inventário quando o cache ainda não havia sido carregado) e prevenidas inserções duplicadas concorrentes/reentrantes ou variantes de espaço/caso.
 * Corrigido problema em que o tempo em pausa podia ser contado como tempo decorrido após reabrir o aplicativo ou em listas qualitativas por intervalos.
 * Corrigida tela preta que ocorria ao renomear um inventário.
 * Corrigido o campo de ID do inventário que não era atualizado na tela após usar o gerador automático.

@@ -45,6 +45,7 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
           ? SortOrder.descending
           : SortOrder.ascending;
   final SearchController _searchController = SearchController();
+  bool _isAddingSpecies = false;
 
   @override
   void dispose() {
@@ -58,6 +59,9 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
   bool get _allowsDuplicatedSpeciesNames =>
       widget.inventory.type == InventoryType.invTransectDetection ||
       widget.inventory.type == InventoryType.invPointDetection;
+
+  bool _isCountingInventoryType(InventoryType type) =>
+      type == InventoryType.invTransectCount || type == InventoryType.invPointCount;
 
   Set<String> _existingSpeciesNamesExcluding(Species species) {
     final speciesProvider = Provider.of<SpeciesProvider>(context, listen: false);
@@ -82,127 +86,120 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
     InventoryDao inventoryDao, {
     int? count,
   }) async {
-    final speciesProvider = Provider.of<SpeciesProvider>(context, listen: false);
-    final inventoryProvider = Provider.of<InventoryProvider>(context, listen: false);
+    final normalizedSpeciesName = speciesName.trim();
+    if (normalizedSpeciesName.isEmpty || _isAddingSpecies) {
+      return;
+    }
 
-    final isDetectionInventory =
-        widget.inventory.type == InventoryType.invTransectDetection ||
-        widget.inventory.type == InventoryType.invPointDetection;
+    _isAddingSpecies = true;
+    try {
+      final speciesProvider = Provider.of<SpeciesProvider>(context, listen: false);
+      final inventoryProvider = Provider.of<InventoryProvider>(context, listen: false);
 
-    // If the species is already in the inventory, accumulate count or return
-    if (!isDetectionInventory) {
-      if (speciesProvider.speciesExistsInInventory(widget.inventory.id, speciesName)) {
-        final existingSpecies = speciesProvider
-            .getSpeciesForInventory(widget.inventory.id)
-            .firstWhere((s) => s.name == speciesName);
+      final isDetectionInventory =
+          widget.inventory.type == InventoryType.invTransectDetection ||
+          widget.inventory.type == InventoryType.invPointDetection;
 
-        // If count is null or zero, show appropriate message/dialog
-        if (count == null || count == 0) {
-          final isCountingInventory =
-              widget.inventory.type == InventoryType.invTransectCount ||
-              widget.inventory.type == InventoryType.invPointCount;
+      // If the species is already in the inventory, accumulate count or return
+      if (!isDetectionInventory) {
+        await speciesProvider.ensureSpeciesLoadedForInventory(widget.inventory.id);
+        final existingSpecies =
+            speciesProvider.findSpeciesInInventory(widget.inventory.id, normalizedSpeciesName) ??
+            await speciesDao.findSpeciesByNameInInventory(widget.inventory.id, normalizedSpeciesName);
 
-          if (isCountingInventory) {
-            // For counting inventories, ask if user wants to add one individual
-            if (mounted) {
-              final shouldAdd = await _showAddIndividualConfirmationDialog(context, speciesName);
-              if (!shouldAdd) return;
+        if (existingSpecies != null) {
+          // If count is null or zero, show appropriate message/dialog
+          if (count == null || count == 0) {
+            final isCountingInventory =
+                widget.inventory.type == InventoryType.invTransectCount ||
+                widget.inventory.type == InventoryType.invPointCount;
+
+            if (isCountingInventory) {
+              // For counting inventories, ask if user wants to add one individual
+              if (mounted) {
+                final shouldAdd = await _showAddIndividualConfirmationDialog(context, existingSpecies.name);
+                if (!shouldAdd) return;
+              }
+            } else {
+              // For other inventories, show species already exists message
+              if (mounted) {
+                _showSpeciesAlreadyExistsMessage();
+              }
+              return;
             }
-          } else {
-            // For other inventories, show species already exists message
-            _showSpeciesAlreadyExistsMessage();
-            return;
           }
+
+          final additionalCount =
+              count ??
+              (widget.inventory.type == InventoryType.invTransectCount ||
+                      widget.inventory.type == InventoryType.invPointCount
+                  ? 1
+                  : 0);
+
+          final updatedSpecies = existingSpecies.copyWith(count: existingSpecies.count + additionalCount);
+          await speciesProvider.updateSpecies(widget.inventory.id, updatedSpecies);
+          await _updateSpeciesList(widget.inventory.id);
+          if (mounted) {
+            context.read<InventoryProvider>().updateSpeciesCount(widget.inventory.id);
+          }
+          return;
         }
+      }
 
-        final additionalCount =
-            count ??
-            (widget.inventory.type == InventoryType.invTransectCount ||
-                    widget.inventory.type == InventoryType.invPointCount
-                ? 1
-                : 0);
+      // Set the initial count
+      final initialCount =
+          count ??
+          (widget.inventory.type == InventoryType.invTransectCount ||
+                  widget.inventory.type == InventoryType.invPointCount ||
+                  isDetectionInventory
+              ? 1
+              : 0);
 
-        final updatedSpecies = existingSpecies.copyWith(count: existingSpecies.count + additionalCount);
-        await speciesProvider.updateSpecies(widget.inventory.id, updatedSpecies);
+      // Create the new species
+      Species newSpecies = Species(
+        inventoryId: widget.inventory.id,
+        name: normalizedSpeciesName,
+        sampleTime: DateTime.now(),
+        isOutOfInventory: widget.inventory.isFinished,
+        isDoubtful: false,
+        count: initialCount,
+        pois: [],
+      );
+
+      // Add species details
+      if (isDetectionInventory) {
+        if (!mounted) return;
+        final editedSpecies = await Navigator.push<Species>(
+          context,
+          MaterialPageRoute(
+            builder:
+                (context) =>
+                    EditSpeciesScreen(species: newSpecies, allowDuplicatedSpeciesNames: _allowsDuplicatedSpeciesNames),
+          ),
+        );
+        if (editedSpecies == null) return;
+        newSpecies = editedSpecies;
+      }
+
+      // Insert the new species in the database
+      if (!mounted) return;
+      await speciesProvider.addSpecies(
+        context,
+        widget.inventory.id,
+        newSpecies,
+        allowDuplicates: isDetectionInventory,
+      );
+      if (newSpecies.id == null || newSpecies.id == 0) {
         await _updateSpeciesList(widget.inventory.id);
-        if (mounted) {
-          context.read<InventoryProvider>().updateSpeciesCount(widget.inventory.id);
-        }
         return;
       }
-    }
+      widget.inventory.speciesList = speciesProvider.getSpeciesForInventory(widget.inventory.id);
 
-    // Set the initial count
-    final initialCount =
-        count ??
-        (widget.inventory.type == InventoryType.invTransectCount ||
-                widget.inventory.type == InventoryType.invPointCount ||
-                isDetectionInventory
-            ? 1
-            : 0);
-
-    // Create the new species
-    Species newSpecies = Species(
-      inventoryId: widget.inventory.id,
-      name: speciesName,
-      sampleTime: DateTime.now(),
-      isOutOfInventory: widget.inventory.isFinished,
-      isDoubtful: false,
-      count: initialCount,
-      pois: [],
-    );
-
-    // Add species details
-    if (isDetectionInventory) {
-      final editedSpecies = await Navigator.push<Species>(
-        context,
-        MaterialPageRoute(
-          builder:
-              (context) =>
-                  EditSpeciesScreen(species: newSpecies, allowDuplicatedSpeciesNames: _allowsDuplicatedSpeciesNames),
-        ),
-      );
-      if (editedSpecies == null) return;
-      newSpecies = editedSpecies;
-    }
-
-    // Insert the new species in the database
-    await speciesProvider.addSpecies(context, widget.inventory.id, newSpecies);
-    widget.inventory.speciesList = speciesProvider.getSpeciesForInventory(widget.inventory.id);
-
-    if (!widget.inventory.isFinished) {
-      // Species added in an active inventory are always propagated to other active inventories.
-      if (inventoryProvider.activeInventories.isNotEmpty) {
-        await _addSpeciesToOtherActiveInventories(
-          speciesName,
-          speciesProvider,
-          inventoryProvider,
-          speciesDao,
-          inventoryDao,
-          count: count,
-        );
-      }
-
-      if (widget.inventory.type == InventoryType.invIntervalQualitative) {
-        // Increment the current interval species count for interval qualitative inventories
-        widget.inventory.currentIntervalSpeciesCount++;
-        await inventoryDao.updateInventoryCurrentIntervalSpeciesCount(
-          widget.inventory.id,
-          widget.inventory.currentIntervalSpeciesCount,
-        );
-      } else if (widget.inventory.type == InventoryType.invTimedQualitative) {
-        // Restart the inventory timer for timed qualitative inventories
-        _restartInventoryTimer(inventoryProvider, widget.inventory, inventoryDao);
-      }
-    } else {
-      // Only use policy when species is added from an inactive inventory.
-      if (inventoryProvider.activeInventories.isNotEmpty) {
-        final shouldPropagate = await _shouldPropagateSpeciesToOtherInventories(speciesName, inventoryProvider);
-        if (!mounted) return;
-
-        if (shouldPropagate) {
+      if (!widget.inventory.isFinished) {
+        // Species added in an active inventory are always propagated to other active inventories.
+        if (inventoryProvider.activeInventories.isNotEmpty) {
           await _addSpeciesToOtherActiveInventories(
-            speciesName,
+            normalizedSpeciesName,
             speciesProvider,
             inventoryProvider,
             speciesDao,
@@ -210,14 +207,48 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
             count: count,
           );
         }
+
+        if (widget.inventory.type == InventoryType.invIntervalQualitative) {
+          // Increment the current interval species count for interval qualitative inventories
+          widget.inventory.currentIntervalSpeciesCount++;
+          await inventoryDao.updateInventoryCurrentIntervalSpeciesCount(
+            widget.inventory.id,
+            widget.inventory.currentIntervalSpeciesCount,
+          );
+        } else if (widget.inventory.type == InventoryType.invTimedQualitative) {
+          // Restart the inventory timer for timed qualitative inventories
+          _restartInventoryTimer(inventoryProvider, widget.inventory, inventoryDao);
+        }
+      } else {
+        // Only use policy when species is added from an inactive inventory.
+        if (inventoryProvider.activeInventories.isNotEmpty) {
+          final shouldPropagate = await _shouldPropagateSpeciesToOtherInventories(
+            normalizedSpeciesName,
+            inventoryProvider,
+          );
+          if (!mounted) return;
+
+          if (shouldPropagate) {
+            await _addSpeciesToOtherActiveInventories(
+              normalizedSpeciesName,
+              speciesProvider,
+              inventoryProvider,
+              speciesDao,
+              inventoryDao,
+              count: count,
+            );
+          }
+        }
       }
+
+      // Check is Mackinnon list was completed and ask to start the next list
+      // checkMackinnonCompletion(context, widget.inventory, inventoryDao);
+
+      // Reload the species list for the current inventory
+      await _updateSpeciesList(widget.inventory.id);
+    } finally {
+      _isAddingSpecies = false;
     }
-
-    // Check is Mackinnon list was completed and ask to start the next list
-    // checkMackinnonCompletion(context, widget.inventory, inventoryDao);
-
-    // Reload the species list for the current inventory
-    await _updateSpeciesList(widget.inventory.id);
   }
 
   void _showSpeciesAlreadyExistsMessage() {
@@ -235,6 +266,30 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
               actions: <Widget>[
                 TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(S.of(context).cancel)),
                 TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(S.of(context).add)),
+              ],
+            );
+          },
+        ) ??
+        false;
+  }
+
+  /// Shows a confirmation dialog before incrementing an existing species count
+  /// in another active quantitative inventory.
+  Future<bool> _showAddIndividualToOtherInventoryConfirmationDialog(
+    BuildContext context,
+    String speciesName,
+    String inventoryId,
+    int count,
+  ) async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (BuildContext context) {
+            return AlertDialog(
+              title: Text(S.of(context).confirmAdd),
+              content: Text(S.of(context).confirmAddIndividualToOtherInventory(speciesName, inventoryId, count)),
+              actions: <Widget>[
+                TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(S.of(context).no)),
+                TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(S.of(context).yes)),
               ],
             );
           },
@@ -314,6 +369,11 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
     InventoryDao inventoryDao, {
     int? count,
   }) async {
+    final normalizedSpeciesName = speciesName.trim();
+    if (normalizedSpeciesName.isEmpty) {
+      return;
+    }
+
     for (final inventory in inventoryProvider.activeInventories) {
       // ignore the current inventory
       if (inventory.id == widget.inventory.id) {
@@ -326,14 +386,33 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
         continue;
       }
 
+      // Ensure the target inventory species cache is hydrated before checking duplicates
+      await speciesProvider.ensureSpeciesLoadedForInventory(inventory.id);
+      final existingSpecies =
+          speciesProvider.findSpeciesInInventory(inventory.id, normalizedSpeciesName) ??
+          await speciesDao.findSpeciesByNameInInventory(inventory.id, normalizedSpeciesName);
+
       // If species already exists in the other inventory, accumulate count
-      if (speciesProvider.speciesExistsInInventory(inventory.id, speciesName)) {
-        final existingSpecies = speciesProvider
-            .getSpeciesForInventory(inventory.id)
-            .firstWhere((s) => s.name == speciesName);
-        final additionalCount =
-            count ??
-            (inventory.type == InventoryType.invTransectCount || inventory.type == InventoryType.invPointCount ? 1 : 0);
+      if (existingSpecies != null) {
+        final isTargetCountingInventory = _isCountingInventoryType(inventory.type);
+        final additionalCount = count ?? (isTargetCountingInventory ? 1 : 0);
+        if (additionalCount <= 0) {
+          continue;
+        }
+
+        if (isTargetCountingInventory) {
+          if (!mounted) return;
+          final shouldIncrement = await _showAddIndividualToOtherInventoryConfirmationDialog(
+            context,
+            existingSpecies.name,
+            inventory.id,
+            additionalCount,
+          );
+          if (!shouldIncrement) {
+            continue;
+          }
+        }
+
         final updatedSpecies = existingSpecies.copyWith(count: existingSpecies.count + additionalCount);
         await speciesProvider.updateSpecies(inventory.id, updatedSpecies);
         await speciesProvider.loadSpeciesForInventory(inventory.id);
@@ -344,21 +423,31 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
 
       // add species to other active inventories if they don't already exist
       // Set the initial count
-      final initialCount =
-          count ??
-          (inventory.type == InventoryType.invTransectCount || inventory.type == InventoryType.invPointCount ? 1 : 0);
+      final initialCount = count ?? (_isCountingInventoryType(inventory.type) ? 1 : 0);
       // Create the new species
       final newSpeciesForOtherInventory = Species(
         inventoryId: inventory.id,
-        name: speciesName,
+        name: normalizedSpeciesName,
         sampleTime: DateTime.now(),
         isOutOfInventory: inventory.isFinished,
         isDoubtful: false,
         count: initialCount,
         pois: [],
       );
-      // Insert the new species in the database
-      await speciesDao.insertSpecies(newSpeciesForOtherInventory.inventoryId, newSpeciesForOtherInventory);
+      // Insert the new species through the provider with duplicate protection
+      if (!mounted) return;
+      await speciesProvider.addSpecies(
+        context,
+        newSpeciesForOtherInventory.inventoryId,
+        newSpeciesForOtherInventory,
+        allowDuplicates: false,
+      );
+      if (newSpeciesForOtherInventory.id == null || newSpeciesForOtherInventory.id == 0) {
+        await speciesProvider.loadSpeciesForInventory(inventory.id);
+        inventory.speciesList = speciesProvider.getSpeciesForInventory(inventory.id);
+        inventoryProvider.updateSpeciesCount(inventory.id);
+        continue;
+      }
 
       if (inventory.type == InventoryType.invIntervalQualitative) {
         // Increment the current interval species count for interval qualitative inventories
@@ -448,16 +537,22 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
   Future<void> _deleteSpeciesFromOtherActiveInventories(Species species, SpeciesProvider speciesProvider) async {
     final inventoryProvider = Provider.of<InventoryProvider>(context, listen: false);
     for (final inventory in inventoryProvider.activeInventories) {
-      if (inventory.id != species.inventoryId &&
-          speciesProvider.speciesExistsInInventory(inventory.id, species.name) &&
-          (inventory.type != InventoryType.invBanding &&
-              inventory.type != InventoryType.invTransectDetection &&
-              inventory.type != InventoryType.invPointDetection)) {
-        await speciesProvider.removeSpeciesFromInventory(context, inventory.id, species.name);
+      if (inventory.id == species.inventoryId ||
+          inventory.type == InventoryType.invBanding ||
+          inventory.type == InventoryType.invTransectDetection ||
+          inventory.type == InventoryType.invPointDetection) {
+        continue;
+      }
 
-        inventoryProvider.updateInventory(inventory);
+      await speciesProvider.ensureSpeciesLoadedForInventory(inventory.id);
+      final existingSpecies = speciesProvider.findSpeciesInInventory(inventory.id, species.name);
+      if (existingSpecies != null) {
+        if (!mounted) return;
+        await speciesProvider.removeSpeciesFromInventory(context, inventory.id, existingSpecies.name);
 
-        speciesProvider.loadSpeciesForInventory(inventory.id);
+        await inventoryProvider.updateInventory(inventory);
+
+        await speciesProvider.loadSpeciesForInventory(inventory.id);
         inventory.speciesList = speciesProvider.getSpeciesForInventory(inventory.id);
       }
     }
@@ -532,15 +627,18 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
       },
     );
 
-    if (newSpeciesName != null && newSpeciesName.isNotEmpty) {
+    final trimmedInput = newSpeciesName?.trim();
+    if (trimmedInput != null && trimmedInput.isNotEmpty) {
       int? parsedCount;
-      String speciesName = newSpeciesName;
-      final match = RegExp(r'^(\d+)[, ]+(.*)$').firstMatch(newSpeciesName);
+      String speciesName = trimmedInput;
+      final match = RegExp(r'^(\d+)[, ]+(.*)$').firstMatch(trimmedInput);
       if (match != null) {
         parsedCount = int.tryParse(match.group(1)!);
-        speciesName = match.group(2)!;
+        speciesName = match.group(2)!.trim();
       }
-      await _addSpeciesToInventory(speciesName, speciesDao, inventoryDao, count: parsedCount);
+      if (speciesName.isNotEmpty) {
+        await _addSpeciesToInventory(speciesName, speciesDao, inventoryDao, count: parsedCount);
+      }
     }
   }
 
@@ -618,12 +716,14 @@ class _SpeciesTabState extends State<SpeciesTab> with AutomaticKeepAliveClientMi
                       title: Text(species),
                       trailing: parsedCount != null ? Text('x$parsedCount') : null,
                       onTap: () async {
+                        if (_isAddingSpecies) return;
                         debugPrint(
                           '[SPECIES_TAB] Selected species from search suggestions: $species with count $parsedCount',
                         );
-                        await _addSpeciesToInventory(species, speciesDao, inventoryDao, count: parsedCount);
                         controller.closeView(species);
                         controller.clear();
+                        await _addSpeciesToInventory(species, speciesDao, inventoryDao, count: parsedCount);
+                        if (!context.mounted) return;
                         checkMackinnonCompletion(context, widget.inventory, inventoryDao);
                       },
                     );

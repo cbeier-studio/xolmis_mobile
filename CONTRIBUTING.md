@@ -41,4 +41,10 @@ If you have questions or want to discuss something, use GitHub issues or contact
 
 All contributors must follow our [Code of Conduct](https://github.com/cbeier-studio/Xolmis/blob/main/CODE_OF_CONDUCT.md).
 
+## Licensing of Contributions
+
+Xolmis Mobile is licensed under the GNU General Public License v3.0 or later (`LICENSE.txt`) with an Additional Permission under Section 7 for distribution via the Apple App Store and Apple TestFlight (`LICENSE-APP-STORE-EXCEPTION.txt`).
+
+By submitting a pull request or contribution to this repository, you agree that your contributions are licensed under the GNU GPL v3.0 or later **including** the Apple App Store exception described in `LICENSE-APP-STORE-EXCEPTION.txt`.
+
 We appreciate your interest in contributing to Xolmis. Together, we can make this project even better!

@@ -88,3 +88,7 @@ Special thanks to our sponsors!
 ### Platinum Sponsor
 
 [![Alianza del Pastizal - Platinum Sponsor](/assets/alianza_del_pastizal_logo.png)](http://www.alianzadelpastizal.org.br)
+
+## License
+
+Xolmis Mobile is licensed under the **GNU General Public License v3.0 or later** ([`LICENSE.txt`](LICENSE.txt)), with an **Additional Permission under GNU GPL version 3 section 7** allowing distribution through the **Apple App Store** and **Apple TestFlight** ([`LICENSE-APP-STORE-EXCEPTION.txt`](LICENSE-APP-STORE-EXCEPTION.txt)).

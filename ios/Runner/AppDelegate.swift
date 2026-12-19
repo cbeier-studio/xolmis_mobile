@@ -12,7 +12,9 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    IncomingFileHandler.register(with: engineBridge.applicationRegistrar)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "IncomingFileHandler") {
+      IncomingFileHandler.register(with: registrar)
+    }
   }
 }
 
@@ -93,9 +95,9 @@ final class IncomingFileHandler: NSObject, FlutterPlugin, FlutterSceneLifeCycleD
   func scene(
     _ scene: UIScene,
     willConnectTo session: UISceneSession,
-    options connectionOptions: UIScene.ConnectionOptions
+    options connectionOptions: UIScene.ConnectionOptions?
   ) -> Bool {
-    guard let url = connectionOptions.urlContexts.first?.url else {
+    guard let url = connectionOptions?.urlContexts.first?.url else {
       return false
     }
     return enqueueIncomingFileURL(url)

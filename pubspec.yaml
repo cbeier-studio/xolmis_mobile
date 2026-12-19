@@ -3,7 +3,7 @@ description: "Collect ornithological data in the field."
 
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 
-version: 1.0.4+175
+version: 1.0.4+177
 
 environment:
   sdk: ^3.7.0
@@ -18,11 +18,11 @@ dependencies:
   xml: ^7.2.0
 
   # UI dependencies
-  material_ui: ^1.13.0
+  material_ui: ^1.14.0
 #  cupertino_ui: any
 #  cupertino_icons: ^1.0.9
   font_awesome_flutter: ^11.0.0
-  flutter_local_notifications: ^23.1.0
+  flutter_local_notifications: ^23.2.0
   side_sheet: ^1.0.4+1
   fab_m3e: ^0.1.1
   m3e_design: ^0.2.1
@@ -47,15 +47,15 @@ dependencies:
 #  geoxml: ^2.6.2
   archive: ^4.7.1
   flutter_markdown_plus: ^1.1.0
-  pdf: ^3.13.1
-  printing: ^5.15.1
+  pdf: ^3.14.0
+  printing: ^6.0.0
 
   # State management
   provider: ^6.1.5+1
   
   # Other dependencies
   path: ^1.9.1
-  path_provider: ^2.1.6
+  path_provider: ^2.1.7
   permission_handler: ^13.1.1
   geolocator: ^14.2.0
   package_info_plus: ^10.2.2

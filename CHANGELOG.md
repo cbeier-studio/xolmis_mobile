@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added species indexes in selected inventories statistics.
 
 ### Changed
+- Added an Additional Permission under GNU GPL v3 section 7 (`LICENSE-APP-STORE-EXCEPTION.txt`) allowing distribution of Xolmis Mobile through the Apple App Store and Apple TestFlight.
 - Replaced scalar pause bookkeeping with a unified deterministic timing calculator (`InventoryTimingCalculator`) across active timers, app lifecycle recovery, inventory details, exports, and SQL sampling-hours statistics.
 - Recording the inactive gap between previous `endTime` and reactivation time as a pause when reactivating a finished inventory.
 - Added help online link in app.
@@ -34,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Unified field journal export flow using export options dialog and added PDF export support.
 
 ### Fixed
+- Prompt for confirmation before incrementing an existing species' individual count in an active quantitative inventory when propagating a species from another inventory.
+- Fixed duplicate species records being created in non-detection inventories during cross-inventory propagation (e.g. after app restart or inventory rename when `SpeciesProvider` cache was not yet loaded) and prevented concurrent/re-entrant or whitespace/case-variant duplicate insertions.
 - Fixed paused time being counted as elapsed time after app resume or process restart, including interval miscalculation in Interval Qualitative inventories when pauses occurred after the last recorded species.
 - Fixed `pauseTimer` overwriting per-interval elapsed time with total elapsed time on Interval Qualitative inventories, and ensured open pauses are closed when stopping an inventory.
 - Fixed black screen after renaming an inventory caused by an extra `Navigator.pop()` call on the parent screen context.
