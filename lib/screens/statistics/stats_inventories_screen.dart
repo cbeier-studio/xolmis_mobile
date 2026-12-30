@@ -440,8 +440,30 @@ class StatsInventoriesScreenState extends State<StatsInventoriesScreen> {
     );
   }
 
-  Widget _buildSpeciesDialogContent({required List<Widget> sections}) {
-    return SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: sections));
+  Widget _buildSpeciesDialogContent({
+    required List<Widget> header,
+    required Map<String, List<String>> speciesByPair,
+    required bool isDark,
+  }) {
+    final pairs = speciesByPair.entries.toList(growable: false);
+    return ListView.builder(
+      padding: EdgeInsets.zero,
+      itemCount: header.length + pairs.length,
+      itemBuilder: (context, index) {
+        if (index < header.length) return header[index];
+
+        final entry = pairs[index - header.length];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _buildSpeciesListSection(
+            title: entry.key,
+            species: entry.value,
+            isDark: isDark,
+            headerDetails: _buildSimilarityIndicesBadges(entry.key, isDark),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _showSharedSpeciesDialog(BuildContext context, bool isDark) async {
@@ -459,20 +481,13 @@ class StatsInventoriesScreenState extends State<StatsInventoriesScreen> {
       ),
       const SizedBox(height: 10),
       if (sharedSpeciesByPair.isEmpty)
-        Text('-', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey.shade500 : Colors.grey.shade600))
-      else
-        ...sharedSpeciesByPair.entries.expand(
-          (entry) => [
-            _buildSpeciesListSection(
-              title: '${entry.key}',
-              species: entry.value,
-              isDark: isDark,
-              headerDetails: _buildSimilarityIndicesBadges(entry.key, isDark),
-            ),
-            const SizedBox(height: 10),
-          ],
-        ),
+        Text('-', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey.shade500 : Colors.grey.shade600)),
     ];
+    final content = _buildSpeciesDialogContent(
+      header: sharedSections,
+      speciesByPair: sharedSpeciesByPair,
+      isDark: isDark,
+    );
 
     final isSmallScreen = MediaQuery.of(context).size.shortestSide < 600;
 
@@ -485,7 +500,7 @@ class StatsInventoriesScreenState extends State<StatsInventoriesScreen> {
               appBar: AppBar(title: Text(S.of(dialogContext).sharedSpecies)),
               body: Padding(
                 padding: const EdgeInsets.all(16),
-                child: _buildSpeciesDialogContent(sections: sharedSections),
+                child: content,
               ),
             ),
           );
@@ -504,7 +519,7 @@ class StatsInventoriesScreenState extends State<StatsInventoriesScreen> {
             height: 520,
             child: Padding(
               padding: const EdgeInsets.only(right: 4),
-              child: _buildSpeciesDialogContent(sections: sharedSections),
+              child: content,
             ),
           ),
           actions: [
@@ -526,20 +541,13 @@ class StatsInventoriesScreenState extends State<StatsInventoriesScreen> {
       ),
       const SizedBox(height: 10),
       if (_exclusiveSpeciesByPair.isEmpty)
-        Text('-', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey.shade500 : Colors.grey.shade600))
-      else
-        ..._exclusiveSpeciesByPair.entries.expand(
-          (entry) => [
-            _buildSpeciesListSection(
-              title: entry.key,
-              species: entry.value,
-              isDark: isDark,
-              headerDetails: _buildSimilarityIndicesBadges(entry.key, isDark),
-            ),
-            const SizedBox(height: 10),
-          ],
-        ),
+        Text('-', style: TextStyle(fontSize: 11, color: isDark ? Colors.grey.shade500 : Colors.grey.shade600)),
     ];
+    final content = _buildSpeciesDialogContent(
+      header: exclusiveSections,
+      speciesByPair: _exclusiveSpeciesByPair,
+      isDark: isDark,
+    );
 
     final isSmallScreen = MediaQuery.of(context).size.shortestSide < 600;
 
@@ -552,7 +560,7 @@ class StatsInventoriesScreenState extends State<StatsInventoriesScreen> {
               appBar: AppBar(title: Text(S.of(dialogContext).exclusiveSpecies)),
               body: Padding(
                 padding: const EdgeInsets.all(16),
-                child: _buildSpeciesDialogContent(sections: exclusiveSections),
+                child: content,
               ),
             ),
           );
@@ -571,7 +579,7 @@ class StatsInventoriesScreenState extends State<StatsInventoriesScreen> {
             height: 520,
             child: Padding(
               padding: const EdgeInsets.only(right: 4),
-              child: _buildSpeciesDialogContent(sections: exclusiveSections),
+              child: content,
             ),
           ),
           actions: [
