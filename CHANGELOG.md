@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Unified field journal export flow using export options dialog and added PDF export support.
 
 ### Fixed
+- Build shared and exclusive species comparisons as you scroll to avoid opening thousands of sections at once for large inventory selections.
 - Prompt for confirmation before incrementing an existing species' individual count in an active quantitative inventory when propagating a species from another inventory.
 - Fixed duplicate species records being created in non-detection inventories during cross-inventory propagation (e.g. after app restart or inventory rename when `SpeciesProvider` cache was not yet loaded) and prevented concurrent/re-entrant or whitespace/case-variant duplicate insertions.
 - Fixed paused time being counted as elapsed time after app resume or process restart, including interval miscalculation in Interval Qualitative inventories when pauses occurred after the last recorded species.
